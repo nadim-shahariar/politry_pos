@@ -1,0 +1,13 @@
+/node_modules
+/.next
+/out
+/build
+/.env*.local
+*.tsbuildinfo
+next-env.d.ts
+
+# Project data (not source)
+/screenshots
+/_work
+/*.bak
+/*.zip

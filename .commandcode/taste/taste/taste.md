@@ -1,0 +1,13 @@
+# Taste
+- Writes in romanized Bengali (Banglish) mixed with English, often embedding English UI/technical terms inside Banglish sentences (e.g. "expand all, collaspe all dia kaj kora"). Confidence: 0.75
+- Wants all explanations and replies in Bangla (Bengali) — explicitly asked to switch to Bangla "from now on" for everything. Confidence: 0.95
+- When reference screenshots/videos of an existing app (often an old WinForms-style system) are provided, wants the implementation to match them exactly — same window title, layout, group boxes, field labels, buttons, tree/grid structure. Confidence: 0.8
+- Drops reference material into the project tree (e.g. `screenshots/chart-of-accounts/`) as images or screen-recording videos, and points to that folder instead of describing the UI in prose. Confidence: 0.6
+- Prefers reusing the provided database (e.g. a supplied SQL Server `.bak`) and its existing schema rather than designing a new one. Confidence: 0.7
+- Insists all existing data be preserved — no data may be lost, regardless of the tech stack or approach chosen. Confidence: 0.85
+- Expects every control on a screen to actually work end-to-end — create, edit, delete, refresh, search, save (and similar CRUD buttons) — and treats disabled, greyed-out, or non-functional buttons/fields as bugs to be fixed, not acceptable states. Confidence: 0.8
+- Delivers UI feedback (both bug reports and field-level change requests) as a screenshot of the screen plus a terse bullet list of instructions ("edit delete search button, save ... not work", "Sale officer ekdom top", "Credit limil by default 0"), expecting the agent to locate the relevant code and implement/fix it without needing step-by-step guidance. Confidence: 0.7
+- On report screens, clicking Preview should switch to a full-screen report view that hides the criteria panel/header entirely — only the print-style report remains visible, with a way to navigate back. Confidence: 0.75
+- For report/grid tables, header and body column positions must align exactly (each column's left edge and width matching between `th` and `td`) — misaligned columns are a bug to fix, even when the data sits in the logically correct column. Confidence: 0.85
+- Wants keyboard-driven, type-ahead search in picker/search dialogs (e.g. Chart of Accounts): typing a letter immediately filters the list from anywhere in the dialog, without needing to click into the search box first; matches starting with the typed letters should surface first. Confidence: 0.65
+- Dislikes save-blocking form validation: when a required-field check prevents saving (especially on a disabled or hidden field), wants the validation removed or the value derived from another field/default — not to be made to fill the field in. Confidence: 0.6

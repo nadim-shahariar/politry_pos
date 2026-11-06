@@ -1,0 +1,241 @@
+import { execute, query, type Row } from "./db";
+import { getTableMeta, type ColumnMeta, type TableMeta } from "./meta";
+import { ident, isValidIdentifier } from "./sql";
+
+const DATE_TYPES = new Set(["date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"]);
+const NUM_TYPES = new Set([
+  "numeric",
+  "decimal",
+  "money",
+  "smallmoney",
+  "float",
+  "real",
+  "int",
+  "bigint",
+  "smallint",
+  "tinyint",
+]);
+
+export function coerceValue(col: ColumnMeta, raw: unknown): unknown {
+  if (raw === undefined || raw === null || raw === "") {
+    return col.nullable ? null : undefined;
+  }
+  if (col.dataType === "bit") {
+    if (typeof raw === "boolean") return raw;
+    const s = String(raw).toLowerCase();
+    return s === "true" || s === "1" || s === "yes";
+  }
+  if (DATE_TYPES.has(col.dataType)) {
+    if (raw instanceof Date) return raw;
+    const d = new Date(String(raw));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (NUM_TYPES.has(col.dataType)) {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+  return String(raw);
+}
+
+export type ListOptions = {
+  search?: string;
+  searchOn?: string[];
+  orderBy?: string;
+  orderDir?: "asc" | "desc";
+  top?: number;
+  offset?: number;
+  filter?: { column: string; value: string | number };
+};
+
+export async function listRows(
+  table: string,
+  opts: ListOptions = {}
+): Promise<Row[]> {
+  const meta = await getTableMeta(table);
+  const colList = meta.columns.map((c) => ident(c.name)).join(", ");
+
+  const whereParts: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (opts.filter) {
+    if (!isValidIdentifier(opts.filter.column)) throw new Error("Invalid filter column");
+    whereParts.push(`${ident(opts.filter.column)} = @fval`);
+    params.fval = opts.filter.value;
+  }
+
+  if (opts.search && opts.search.trim() && opts.searchOn?.length) {
+    const cols = opts.searchOn.filter(isValidIdentifier);
+    if (cols.length) {
+      params.q = `%${opts.search.trim()}%`;
+      whereParts.push(`(${cols.map((c) => `${ident(c)} LIKE @q`).join(" OR ")})`);
+    }
+  }
+
+  const where = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+  const orderCol = opts.orderBy && isValidIdentifier(opts.orderBy) ? opts.orderBy : meta.primaryKey[0] ?? meta.columns[0].name;
+  const dir = opts.orderDir === "desc" ? "DESC" : "ASC";
+  const top = Math.min(Math.max(opts.top ?? 500, 1), 5000);
+  const offset = opts.offset ?? 0;
+
+  const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY`;
+  return query(text, params);
+}
+
+export async function countRows(table: string): Promise<number> {
+  const rows = await query<{ n: number }>(`SELECT COUNT(*) AS n FROM ${ident(table)}`);
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function getRow(
+  table: string,
+  keys: Record<string, unknown>
+): Promise<Row | null> {
+  const meta = await getTableMeta(table);
+  const { where, params } = buildKeyWhere(meta, keys);
+  const cols = meta.columns.map((c) => ident(c.name)).join(", ");
+  const rows = await query(
+    `SELECT ${cols} FROM ${ident(table)} WHERE ${where}`,
+    params
+  );
+  return rows.length ? rows[0] : null;
+}
+
+function buildKeyWhere(meta: TableMeta, keys: Record<string, unknown>) {
+  const pk = meta.primaryKey.length ? meta.primaryKey : [meta.columns[0].name];
+  const parts: string[] = [];
+  const params: Record<string, unknown> = {};
+  for (const k of pk) {
+    if (!(k in keys)) throw new Error(`Missing key column ${k}`);
+    const col = meta.columns.find((c) => c.name.toLowerCase() === k.toLowerCase());
+    parts.push(`${ident(k)} = @k_${k}`);
+    params[`k_${k}`] = col ? coerceValue(col, keys[k]) : keys[k];
+  }
+  return { where: parts.join(" AND "), params, pk };
+}
+
+/**
+ * Builds a SELECT that returns the row identified by `keys`, falling back to
+ * SCOPE_IDENTITY() when the table has an identity column. Used instead of an
+ * OUTPUT clause, which SQL Server forbids on tables that have enabled triggers.
+ */
+function selectRowSql(
+  meta: TableMeta,
+  keys: Record<string, unknown>
+): { sql: string; params: Record<string, unknown>; hasSelect: boolean } | null {
+  const allCols = meta.columns.map((c) => ident(c.name)).join(", ");
+  const pk = meta.primaryKey;
+  if (pk.length && pk.every((k) => k in keys)) {
+    const where = pk.map((k) => `${ident(k)} = @k_${k}`).join(" AND ");
+    const params: Record<string, unknown> = {};
+    for (const k of pk) {
+      const col = meta.columns.find((c) => c.name.toLowerCase() === k.toLowerCase());
+      params[`k_${k}`] = col ? coerceValue(col, keys[k]) : keys[k];
+    }
+    return {
+      sql: `SELECT ${allCols} FROM ${ident(meta.table)} WHERE ${where}`,
+      params,
+      hasSelect: true,
+    };
+  }
+  const idCol = meta.columns.find((c) => c.identity);
+  if (idCol) {
+    return {
+      sql: `SELECT ${allCols} FROM ${ident(meta.table)} WHERE ${ident(idCol.name)} = SCOPE_IDENTITY()`,
+      params: {},
+      hasSelect: true,
+    };
+  }
+  return null;
+}
+
+function lastRow(recordsets: Row[][] | undefined): Row | null {
+  if (!recordsets) return null;
+  for (let i = recordsets.length - 1; i >= 0; i--) {
+    const set = recordsets[i];
+    if (set && set.length) return set[0];
+  }
+  return null;
+}
+
+export async function insertRow(
+  table: string,
+  values: Record<string, unknown>
+): Promise<Row | null> {
+  const meta = await getTableMeta(table);
+  const cols: string[] = [];
+  const placeholders: string[] = [];
+  const params: Record<string, unknown> = {};
+  let i = 0;
+
+  for (const col of meta.columns) {
+    if (col.identity) continue;
+    if (!(col.name in values)) continue;
+    const v = coerceValue(col, values[col.name]);
+    if (v === undefined) continue;
+    const p = `v${i++}`;
+    cols.push(ident(col.name));
+    placeholders.push(`@${p}`);
+    params[p] = v;
+  }
+
+  if (!cols.length) throw new Error("No values supplied");
+
+  const insertSql = `INSERT INTO ${ident(table)} (${cols.join(", ")}) VALUES (${placeholders.join(", ")})`;
+  const select = selectRowSql(meta, values);
+
+  if (!select) {
+    await execute(insertSql, params);
+    return null;
+  }
+
+  const res = await execute(`${insertSql}; ${select.sql}`, { ...params, ...select.params });
+  return lastRow(res.recordsets) ?? res.recordset?.[0] ?? null;
+}
+
+export async function updateRow(
+  table: string,
+  keys: Record<string, unknown>,
+  values: Record<string, unknown>
+): Promise<Row | null> {
+  const meta = await getTableMeta(table);
+  const sets: string[] = [];
+  const params: Record<string, unknown> = {};
+  let i = 0;
+
+  for (const col of meta.columns) {
+    if (col.identity) continue;
+    if (!(col.name in values)) continue;
+    const v = coerceValue(col, values[col.name]);
+    if (v === undefined) continue;
+    const p = `v${i++}`;
+    sets.push(`${ident(col.name)} = @${p}`);
+    params[p] = v;
+  }
+  if (!sets.length) throw new Error("No values supplied");
+
+  const { where, params: keyParams } = buildKeyWhere(meta, keys);
+  const updateSql = `UPDATE ${ident(table)} SET ${sets.join(", ")} WHERE ${where}`;
+  const select = selectRowSql(meta, keys);
+
+  if (!select) {
+    await execute(updateSql, { ...params, ...keyParams });
+    return null;
+  }
+
+  const res = await execute(`${updateSql}; ${select.sql}`, {
+    ...params,
+    ...keyParams,
+    ...select.params,
+  });
+  return lastRow(res.recordsets) ?? res.recordset?.[0] ?? null;
+}
+
+export async function deleteRow(
+  table: string,
+  keys: Record<string, unknown>
+): Promise<number> {
+  const meta = await getTableMeta(table);
+  const { where, params } = buildKeyWhere(meta, keys);
+  const res = await execute(`DELETE FROM ${ident(table)} WHERE ${where}`, params);
+  return res.rowsAffected?.[0] ?? 0;
+}
