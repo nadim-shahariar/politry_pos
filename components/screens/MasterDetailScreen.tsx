@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { MasterDetailConfig } from "@/lib/screens/transactions";
 import type { FieldSpec } from "@/lib/screens";
 import { apiGet, apiSend, fetchLookup, formatCell, type LookupItem } from "@/lib/client";
@@ -25,12 +25,17 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const [selected, setSelected] = useState(-1);
   const [details, setDetails] = useState<DetailRow[]>([]);
   const [detailSel, setDetailSel] = useState(-1);
+  const [detailEdit, setDetailEdit] = useState(-1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [lookups, setLookups] = useState<Record<string, LookupItem[]>>({});
   const [pickerField, setPickerField] = useState<FieldSpec | null>(null);
   const [stock, setStock] = useState<number | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
 
   useEffect(() => {
     if (!config.showStock) return;
@@ -73,10 +78,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setLoading(true);
     setError(null);
     const qs = new URLSearchParams({
-      orderBy: config.headerDateCol,
+      orderBy: config.initialDetailRow ? config.headerPk : config.headerDateCol,
       orderDir: "desc",
       top: "300",
     });
+    if (search.trim()) {
+      qs.set("search", search.trim());
+      qs.set("searchOn", (config.searchOn ?? [config.headerPk]).join(","));
+    }
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
     );
@@ -85,7 +94,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       onStatusRef.current?.(`${res.rows.length} record(s)`);
     } else setError(res.error);
     setLoading(false);
-  }, [config]);
+  }, [config, search]);
 
   useEffect(() => {
     load();
@@ -105,6 +114,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }, [allFields]);
 
   async function loadDetails(key: unknown) {
+    setDetailEdit(-1);
     if (key === null || key === undefined) {
       setDetails([]);
       return;
@@ -114,7 +124,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       filterVal: String(key),
       top: "500",
     });
-    if (config.serialCol) qs.set("orderBy", config.serialCol);
+    if (config.serialCol) {
+      qs.set("orderBy", config.serialCol);
+      if (config.initialDetailRow) qs.set("orderDir", "desc");
+    }
     const res = await apiGet<{ rows: DetailRow[] }>(
       `/api/data/${encodeURIComponent(config.detailTable)}?${qs.toString()}`
     );
@@ -126,19 +139,90 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     window.setTimeout(() => setNotice(null), 2500);
   }
 
-  function doNew() {
+  function makeDetailRow(): DetailRow {
+    const blank: DetailRow = {};
+    for (const f of config.detailFields) {
+      if (f.defaultValue !== undefined) blank[f.col] = f.defaultValue;
+      else blank[f.col] = f.type === "checkbox" ? false : "";
+    }
+    return blank;
+  }
+
+  async function doNew() {
     const blank: Record<string, unknown> = {};
     for (const f of config.headerFields) {
       if (f.defaultValue !== undefined) blank[f.col] = f.defaultValue;
       else blank[f.col] = f.type === "checkbox" ? false : "";
     }
+    const today = new Date().toISOString().slice(0, 10);
+    if (config.autoInvoiceNumber) blank[config.headerDateCol] = today;
+
     setValues(blank);
     setOriginalKey(null);
     setSelected(-1);
-    setDetails([]);
-    setDetailSel(-1);
+    const initialRows = config.initialDetailRow ? [makeDetailRow()] : [];
+    setDetails(initialRows);
+    setDetailSel(initialRows.length ? 0 : -1);
+    setDetailEdit(initialRows.length ? 0 : -1);
     setMode("new");
+    setError(null);
     onStatus?.("New record");
+
+    if (config.autoInvoiceNumber) {
+      const res = await apiGet<{ invoiceId: string; manualNo: string }>(
+        `/api/sales-invoices/next-number?date=${encodeURIComponent(today)}`
+      );
+      if (res.ok) {
+        setValues((current) => ({
+          ...current,
+          [config.headerPk]: res.invoiceId,
+          S_Inv_No_Manual: res.manualNo,
+        }));
+      } else {
+        setError(res.error);
+      }
+    }
+  }
+
+  function doEdit() {
+    if (!hasRecord) {
+      setError("Select a record first.");
+      return;
+    }
+    setValues((current) => {
+      const next = { ...current };
+      for (const field of config.headerFields) {
+        if (
+          field.defaultValue !== undefined &&
+          (next[field.col] === "" || next[field.col] === null || next[field.col] === undefined)
+        ) {
+          next[field.col] = field.defaultValue;
+        }
+      }
+      return next;
+    });
+    setMode("edit");
+    setError(null);
+    onStatus?.("Editing record");
+  }
+
+  function cancelEdit() {
+    if (selected >= 0 && headers[selected]) {
+      const row = headers[selected];
+      setValues({ ...row });
+      setOriginalKey(row[config.headerPk]);
+      setDetailSel(-1);
+      loadDetails(row[config.headerPk]);
+    } else {
+      setValues({});
+      setOriginalKey(null);
+      setSelected(-1);
+      setDetails([]);
+      setDetailSel(-1);
+    }
+    setMode("browse");
+    setError(null);
+    onStatus?.("Ready");
   }
 
   function doSelect(index: number, row: Record<string, unknown>) {
@@ -146,23 +230,38 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setValues({ ...row });
     setOriginalKey(row[config.headerPk]);
     setDetailSel(-1);
-    setMode("edit");
+    setMode(config.sidebarEditActions ? "browse" : "edit");
     loadDetails(row[config.headerPk]);
     onStatus?.(String(row[config.headerPk] ?? ""));
   }
 
   function addDetailRow() {
-    const blank: Record<string, unknown> = {};
-    for (const f of config.detailFields) {
-      if (f.defaultValue !== undefined) blank[f.col] = f.defaultValue;
-      else blank[f.col] = f.type === "checkbox" ? false : "";
-    }
-    setDetails((d) => [...d, blank]);
-    setDetailSel(details.length);
+    const blank = makeDetailRow();
+    const newIndex = config.initialDetailRow ? 0 : details.length;
+    setDetails((d) => (config.initialDetailRow ? [blank, ...d] : [...d, blank]));
+    setDetailSel(newIndex);
+    setDetailEdit(newIndex);
   }
 
   function updateDetail(index: number, col: string, v: unknown) {
     setDetails((d) => d.map((row, i) => (i === index ? { ...row, [col]: v } : row)));
+    if (config.autoInvoiceNumber && col === "Acc_Item_Sales_ID" && v) {
+      const keys = encodeURIComponent(JSON.stringify({ Acc_Item_Sales_ID: Number(v) }));
+      apiGet<{ row: Record<string, unknown> | null }>(`/api/data/Sales_Item/row?keys=${keys}`).then((res) => {
+        if (!res.ok || !res.row) return;
+        setDetails((current) =>
+          current.map((row, i) =>
+            i === index
+              ? {
+                  ...row,
+                  Sales_Price: res.row?.Sales_Price ?? row.Sales_Price,
+                  Cost_Price: res.row?.Cost_Price ?? row.Cost_Price,
+                }
+              : row
+          )
+        );
+      });
+    }
   }
 
   function removeDetailRow(index: number) {
@@ -260,7 +359,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     }
 
     let lineNo = 0;
-    for (const row of rowsToSave) {
+    const rowsInSaveOrder = config.initialDetailRow ? [...rowsToSave].reverse() : rowsToSave;
+    for (const row of rowsInSaveOrder) {
       lineNo += 1;
       const payload: Record<string, unknown> = { [config.detailFk]: keyValue };
       for (const f of config.detailFields) payload[f.col] = row[f.col];
@@ -296,6 +396,18 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
 
     flash("Saved.");
     onStatus?.("Saved");
+
+    if (config.resetAfterSave) {
+      setValues({});
+      setOriginalKey(null);
+      setSelected(-1);
+      setDetails([]);
+      setDetailSel(-1);
+      setMode("browse");
+      await load();
+      return;
+    }
+
     setMode("edit");
     setSelected(-1);
     setOriginalKey(keyValue);
@@ -364,7 +476,25 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         key={f.col}
         field={f}
         value={values[f.col]}
-        onChange={(v) => setValues((p) => ({ ...p, [f.col]: v }))}
+        onChange={(v) => {
+          setValues((p) => ({ ...p, [f.col]: v }));
+          if (config.autoInvoiceNumber && f.col === "Acc_Cus_ID" && v) {
+            const keys = encodeURIComponent(JSON.stringify({ Acc_Cus_ID: Number(v) }));
+            apiGet<{ row: Record<string, unknown> | null }>(`/api/data/Customer/row?keys=${keys}`).then((res) => {
+              if (!res.ok || !res.row) return;
+              const address = String(res.row.Address ?? "").trim();
+              const phones = [res.row.Phone1, res.row.Phone2, res.row.Phone3]
+                .map((phone) => String(phone ?? "").trim())
+                .filter(Boolean)
+                .join(", ");
+              setValues((current) => ({
+                ...current,
+                Destination: [address, phones ? `Phone: ${phones}` : ""].filter(Boolean).join(". "),
+              }));
+            });
+          }
+        }}
+        disabled={config.sidebarEditActions && mode === "browse"}
         onPick={f.picker ? () => setPickerField(f) : undefined}
         companion={
           companionCol
@@ -388,23 +518,58 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         onClose={() => setPickerField(null)}
         onSelect={applyPick}
       />
+      {printOpen ? (
+        <PrintPreview
+          config={config}
+          values={values}
+          details={details}
+          lookups={lookups}
+          visibleDetailFields={visibleDetailFields}
+          grandTotal={grandTotal}
+          totalCarton={totalCarton}
+          totalDiscount={totalDiscount}
+          netTotal={netTotal}
+          onClose={() => setPrintOpen(false)}
+        />
+      ) : null}
       <div className="px-3 pt-2 text-[13px] font-semibold" style={{ color: "#20527d" }}>
         {config.caption}
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3 p-3">
         <div className="flex w-[92px] flex-col gap-1.5">
-          <button className="btn" onClick={doNew}>
-            New
-          </button>
-          <button className="btn" onClick={() => setMode("edit")} disabled={!hasRecord}>
-            Edit
-          </button>
-          <button className="btn" onClick={doDelete} disabled={!hasRecord}>
+          {config.sidebarEditActions && mode !== "browse" ? (
+            <>
+              <button className="btn btn-primary" onClick={save}>
+                Save
+              </button>
+              <button className="btn" onClick={cancelEdit}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn" onClick={doNew}>
+                New
+              </button>
+              <button
+                className="btn"
+                onClick={doEdit}
+                disabled={!hasRecord && !config.sidebarEditActions}
+              >
+                Edit
+              </button>
+            </>
+          )}
+          <button
+            className="btn"
+            onClick={doDelete}
+            disabled={!hasRecord && !config.sidebarEditActions}
+          >
             Delete
           </button>
-          <button className="btn" onClick={load}>
-            Refresh
+          <button className="btn" onClick={() => setShowSearch((s) => !s)}>
+            Search
           </button>
         </div>
 
@@ -473,13 +638,17 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <span className="text-[11px] font-semibold" style={{ color: "#20527d" }}>
                 Grand Total: {formatCell(grandTotal, "money")}
               </span>
-              <button className="btn btn-sm" onClick={addDetailRow}>
+              <button
+                className="btn btn-sm"
+                onClick={addDetailRow}
+                disabled={config.sidebarEditActions && mode === "browse"}
+              >
                 + Add Line
               </button>
               <button
                 className="btn btn-sm"
                 onClick={() => detailSel >= 0 && removeDetailRow(detailSel)}
-                disabled={detailSel < 0}
+                disabled={detailSel < 0 || (config.sidebarEditActions && mode === "browse")}
               >
                 Remove Line
               </button>
@@ -521,16 +690,33 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                       key={i}
                       className={detailSel === i ? "selected" : ""}
                       onClick={() => setDetailSel(i)}
+                      onDoubleClick={() => {
+                        if (mode !== "browse") {
+                          setDetailSel(i);
+                          setDetailEdit(i);
+                        }
+                      }}
                     >
                       {config.serialCol ? <td style={{ textAlign: "center" }}>{i + 1}</td> : null}
                       {visibleDetailFields.map((f) => (
                         <td key={f.col}>
-                          <DetailCell
-                            field={f}
-                            value={row[f.col]}
-                            options={f.lookup ? lookups[f.lookup] : undefined}
-                            onChange={(v) => updateDetail(i, f.col, v)}
-                          />
+                          <div
+                            style={{
+                              pointerEvents:
+                                config.initialDetailRow && detailEdit !== i ? "none" : undefined,
+                            }}
+                          >
+                            <DetailCell
+                              field={f}
+                              value={row[f.col]}
+                              options={f.lookup ? lookups[f.lookup] : undefined}
+                              disabled={
+                                (config.sidebarEditActions && mode === "browse") ||
+                                Boolean(config.initialDetailRow && detailEdit !== i)
+                              }
+                              onChange={(v) => updateDetail(i, f.col, v)}
+                            />
+                          </div>
                         </td>
                       ))}
                       {config.amount ? (
@@ -561,6 +747,31 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
             Records
           </span>
+          {showSearch ? (
+            <div className="flex items-end gap-1.5">
+              <input
+                className="inp min-w-0 flex-1"
+                placeholder="Search…"
+                value={searchDraft}
+                onChange={(e) => setSearchDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") setSearch(searchDraft);
+                }}
+              />
+              <button className="btn btn-sm" onClick={() => setSearch(searchDraft)}>
+                Find
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setSearchDraft("");
+                  setSearch("");
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          ) : null}
           <div className="min-h-0 flex-1">
             <DataGrid
               columns={headerGridCols}
@@ -600,12 +811,21 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         >
           Close
         </button>
-        <button className="btn btn-primary" onClick={save}>
-          Save
-        </button>
-        <button className="btn" onClick={() => save().then(() => doNew())}>
-          Save &amp; New
-        </button>
+        {config.printable ? (
+          <button className="btn" onClick={() => setPrintOpen(true)}>
+            Print
+          </button>
+        ) : null}
+        {!config.sidebarEditActions ? (
+          <>
+            <button className="btn btn-primary" onClick={save}>
+              Save
+            </button>
+            <button className="btn" onClick={() => save().then(() => doNew())}>
+              Save &amp; New
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -615,11 +835,13 @@ function DetailCell({
   field,
   value,
   options,
+  disabled,
   onChange,
 }: {
   field: { col: string; type?: string; lookup?: string };
   value: unknown;
   options?: LookupItem[];
+  disabled?: boolean;
   onChange: (v: unknown) => void;
 }) {
   if (field.type === "select") {
@@ -628,6 +850,7 @@ function DetailCell({
         kind={field.lookup}
         options={options}
         value={value}
+        disabled={disabled}
         onChange={onChange}
       />
     );
@@ -645,6 +868,7 @@ function DetailCell({
       className="inp"
       style={{ minWidth: 80 }}
       value={v}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
     />
   );
@@ -670,6 +894,211 @@ function TotalBox({
         readOnly
         value={formatCell(value, format)}
       />
+    </div>
+  );
+}
+
+function PrintPreview({
+  config,
+  values,
+  details,
+  lookups,
+  visibleDetailFields,
+  grandTotal,
+  totalCarton,
+  totalDiscount,
+  netTotal,
+  onClose,
+}: {
+  config: MasterDetailConfig;
+  values: Record<string, unknown>;
+  details: DetailRow[];
+  lookups: Record<string, LookupItem[]>;
+  visibleDetailFields: FieldSpec[];
+  grandTotal: number;
+  totalCarton: number;
+  totalDiscount: number;
+  netTotal: number;
+  onClose: () => void;
+}) {
+  const resolve = (f: FieldSpec, raw: unknown): string => {
+    if (raw === null || raw === undefined || raw === "") return "";
+    if (f.type === "checkbox") return raw ? "Yes" : "No";
+    if (f.type === "date") return formatCell(raw, "date");
+    if (f.type === "money") return formatCell(raw, "money");
+    if (f.lookup && lookups[f.lookup]) {
+      const hit = lookups[f.lookup].find((i) => String(i.value) === String(raw));
+      if (hit) return hit.label;
+    }
+    return String(raw);
+  };
+
+  const printHeaderFields = config.headerFields.filter((f) => f.col !== "G_Total");
+
+  const lineTotal = (row: DetailRow): number => {
+    if (config.amount?.qty && config.amount.rate) {
+      return (Number(row[config.amount.qty]) || 0) * (Number(row[config.amount.rate]) || 0);
+    }
+    return Number(row[config.amount?.total ?? ""]) || 0;
+  };
+
+  const printableRows = details.filter((row) =>
+    config.detailFields.some((f) => {
+      if (f.defaultValue !== undefined) return false;
+      const v = row[f.col];
+      return v !== "" && v !== null && v !== undefined;
+    })
+  );
+
+  const th: CSSProperties = {
+    border: "1px solid #7a7a7a",
+    padding: "4px 6px",
+    background: "#e9eef5",
+    fontWeight: 600,
+  };
+  const td: CSSProperties = { border: "1px solid #b9b9b9", padding: "4px 6px", verticalAlign: "top" };
+  const align = (f: FieldSpec): CSSProperties["textAlign"] =>
+    f.type === "number" || f.type === "money" ? "right" : "left";
+
+  const totals: [string, string][] = [
+    ["Total Carton", formatCell(totalCarton, "number")],
+    ["Grand Total", formatCell(grandTotal, "money")],
+    ["Discount", formatCell(totalDiscount, "money")],
+    ["NetTotal", formatCell(netTotal, "money")],
+  ];
+
+  const cellCount = visibleDetailFields.length + 1 + (config.amount ? 1 : 0);
+
+  return (
+    <div
+      className="print-overlay fixed inset-0 z-[3000] flex items-start justify-center overflow-auto"
+      style={{ background: "rgba(10,30,55,0.5)" }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="print-page my-6 w-[880px] max-w-[96vw] bg-white shadow-2xl">
+        <div
+          className="print-hide flex items-center justify-between border-b border-[#dbe6f0] px-4 py-2"
+          style={{ background: "#f4f8fc" }}
+        >
+          <span className="text-[13px] font-semibold" style={{ color: "#20527d" }}>
+            {config.title} — Print Preview
+          </span>
+          <div className="flex gap-2">
+            <button className="btn btn-primary" onClick={() => window.print()}>
+              Print
+            </button>
+            <button className="btn" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+
+        <div className="print-area p-6 text-black" style={{ fontSize: 12 }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>M. M. Ali Shah Poultry Complex</div>
+            <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>{config.title}</div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-x-8 gap-y-1">
+            {printHeaderFields.map((f) => (
+              <div key={f.col} className="flex">
+                <span
+                  style={{
+                    width: 120,
+                    flexShrink: 0,
+                    textAlign: "right",
+                    fontWeight: 600,
+                    paddingRight: 6,
+                  }}
+                >
+                  {f.label}:
+                </span>
+                <span
+                  className="min-w-0 flex-1"
+                  style={{ borderBottom: "1px solid #999", paddingLeft: 4, minHeight: 16 }}
+                >
+                  {resolve(f, values[f.col])}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <table className="mt-4 w-full border-collapse" style={{ fontSize: 11 }}>
+            <thead>
+              <tr>
+                <th style={{ ...th, width: 28, textAlign: "center" }}>#</th>
+                {visibleDetailFields.map((f) => (
+                  <th key={f.col} style={{ ...th, textAlign: align(f) }}>
+                    {f.label}
+                  </th>
+                ))}
+                {config.amount ? (
+                  <th style={{ ...th, width: 100, textAlign: "right" }}>
+                    {config.lineTotalLabel ?? "Amount"}
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {printableRows.length === 0 ? (
+                <tr>
+                  <td colSpan={cellCount} style={{ ...td, textAlign: "center", padding: 12 }}>
+                    No line items.
+                  </td>
+                </tr>
+              ) : (
+                printableRows.map((row, i) => (
+                  <tr key={i}>
+                    <td style={{ ...td, textAlign: "center" }}>{i + 1}</td>
+                    {visibleDetailFields.map((f) => (
+                      <td key={f.col} style={{ ...td, textAlign: align(f) }}>
+                        {resolve(f, row[f.col])}
+                      </td>
+                    ))}
+                    {config.amount ? (
+                      <td style={{ ...td, textAlign: "right" }}>
+                        {formatCell(lineTotal(row), "money")}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+
+          <div className="mt-4 flex justify-end">
+            <table style={{ fontSize: 12 }}>
+              <tbody>
+                {totals.map(([label, value]) => (
+                  <tr key={label}>
+                    <td style={{ ...td, border: "none", textAlign: "right", fontWeight: 600, paddingRight: 14 }}>
+                      {label}:
+                    </td>
+                    <td
+                      style={{
+                        ...td,
+                        border: "none",
+                        textAlign: "right",
+                        minWidth: 120,
+                        borderBottom: "1px solid #999",
+                      }}
+                    >
+                      {value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-8 flex justify-between" style={{ fontSize: 11 }}>
+            <span>Prepared By: ______________________</span>
+            <span>Authorized Signature: ______________________</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

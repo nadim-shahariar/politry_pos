@@ -92,14 +92,11 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
 
   const load = useCallback(
     async (showPreview: boolean) => {
-      if (!accountId) {
-        setError("Select an Account Head first.");
-        return;
-      }
+
       setLoading(true);
       setError(null);
       const qs = new URLSearchParams();
-      qs.set("account", String(accountId));
+      if (accountId) qs.set("account", String(accountId));
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
       if (itemId) qs.set("item", itemId);
@@ -381,10 +378,10 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             <input type="date" className="inp" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
           <div className="col-span-2 flex items-center gap-2">
-            <button className="btn" onClick={() => load(false)} disabled={!accountId || loading}>
+            <button className="btn" onClick={() => load(false)} disabled={loading}>
               {loading ? "Loading…" : "Refresh"}
             </button>
-            <button className="btn btn-primary" onClick={() => load(true)} disabled={!accountId || loading}>
+            <button className="btn btn-primary" onClick={() => load(true)} disabled={loading}>
               Preview
             </button>
             <button
@@ -410,7 +407,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
           <div className="text-[12px]" style={{ color: "#5a6a78" }}>
             {loading
               ? "Loading…"
-              : "Select an Account Head and click Preview to see the Customer Ledger."}
+              : "Optionally select an Account Head, then click Preview to see the Customer Ledger."}
           </div>
         )}
       </div>

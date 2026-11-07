@@ -26,17 +26,18 @@ function natureName(n: number | null | undefined): string {
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const account = Number(url.searchParams.get("account"));
+  const accountParam = url.searchParams.get("account");
+  const account = accountParam ? Number(accountParam) : null;
   const from = dateOrNull(url.searchParams.get("from"));
   const to = dateOrNull(url.searchParams.get("to"));
   const item = url.searchParams.get("item");
 
-  if (!Number.isFinite(account) || account <= 0) {
-    return NextResponse.json({ ok: false, error: "An account is required." }, { status: 400 });
+  if (account !== null && (!Number.isFinite(account) || account <= 0)) {
+    return NextResponse.json({ ok: false, error: "Invalid account." }, { status: 400 });
   }
 
   try {
-    const headRows = await query<{
+    const headRows = account === null ? [] : await query<{
       Acc_Head_ID: number;
       Acc_Type_ID: number | null;
       First_Lvl: string | null;
@@ -56,11 +57,11 @@ export async function GET(req: Request) {
     );
 
     const head = headRows[0];
-    if (!head) {
+    if (account !== null && !head) {
       return NextResponse.json({ ok: false, error: "Account not found." }, { status: 404 });
     }
 
-    const parts = [
+    const parts = head ? [
       head.First_Lvl,
       head.Second_Lvl,
       head.Third_Lvl,
@@ -68,14 +69,12 @@ export async function GET(req: Request) {
       head.Fifth_Lvl,
     ]
       .map((p) => (p ?? "").trim())
-      .filter(Boolean);
-    const accountPath = [
-      natureName(head.Acc_Natuer),
-      head.Type_Name ?? "Account",
-      ...parts,
-    ].join("/");
+      .filter(Boolean) : [];
+    const accountPath = head
+      ? [natureName(head.Acc_Natuer), head.Type_Name ?? "Account", ...parts].join("/")
+      : "All Account Heads";
 
-    const cust = await query<{ Name: string | null; Address: string | null; Dist: string | null }>(
+    const cust = account === null ? [] : await query<{ Name: string | null; Address: string | null; Dist: string | null }>(
       `SELECT Name, Address, Dist FROM Customer WHERE Acc_Cus_ID = @account`,
       { account }
     );
@@ -84,7 +83,7 @@ export async function GET(req: Request) {
     const opening = await query<{ bal: number }>(
       `SELECT ISNULL(SUM(ISNULL(DR,0) - ISNULL(CR,0)), 0) AS bal
        FROM Ledger
-       WHERE Acc_Head_ID = @account
+       WHERE (@account IS NULL OR Acc_Head_ID = @account)
          AND (@from IS NULL OR Voucher_Date < @from)`,
       { account, from }
     );
@@ -111,7 +110,7 @@ export async function GET(req: Request) {
                     WHERE D.BC_Voucher_ID = L.Voucher_ID AND D.Acc_Cr_ID = L.Acc_Head_ID) CB
        OUTER APPLY (SELECT TOP 1 D.Cheque_No FROM Debit_Voucher_Bank_Detail D
                     WHERE D.BD_Voucher_ID = L.Voucher_ID AND D.Acc_Dr_ID = L.Acc_Head_ID) DB
-       WHERE L.Acc_Head_ID = @account
+       WHERE (@account IS NULL OR L.Acc_Head_ID = @account)
          AND (@from IS NULL OR L.Voucher_Date >= @from)
          AND (@to IS NULL OR L.Voucher_Date <= @to)
          AND (@item IS NULL OR L.Acc_Item_Sales_ID = @item)

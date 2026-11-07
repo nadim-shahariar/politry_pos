@@ -302,3 +302,48 @@ table.grid {
 ::-webkit-scrollbar-thumb:hover {
   background: #a9c2de;
 }
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+
+  .print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    right: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 !important;
+    background: #fff;
+    font-size: 12px;
+  }
+
+  .print-area table {
+    page-break-inside: auto;
+  }
+
+  .print-area tr {
+    page-break-inside: avoid;
+  }
+}

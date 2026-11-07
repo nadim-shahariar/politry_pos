@@ -240,4 +240,9 @@ export const MENU: MenuNode[] = [
     caption: "Help",
     children: [{ id: 128, caption: "About" }],
   },
+  {
+    id: 129,
+    caption: "Database Backup",
+    screen: "databaseBackupDownload",
+  },
 ];

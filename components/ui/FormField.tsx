@@ -119,7 +119,10 @@ export default function FormField({ field, value, onChange, disabled, onPick, co
 
   if (field.inlineLabel) {
     return (
-      <div className="flex items-center gap-2">
+      <div
+        className="flex items-center gap-2"
+        style={{ gridColumn: field.span ? `span ${field.span}` : undefined }}
+      >
         {field.label ? (
           <label
             className="lbl shrink-0"
@@ -138,7 +141,7 @@ export default function FormField({ field, value, onChange, disabled, onPick, co
           <div className="min-w-0 flex-1">{body}</div>
           {companion ? (
             <div className="w-[110px] shrink-0">
-              {renderControl(companion.field, companion.value, companion.onChange, undefined)}
+              {renderControl(companion.field, companion.value, companion.onChange, isDisabled)}
             </div>
           ) : null}
         </div>

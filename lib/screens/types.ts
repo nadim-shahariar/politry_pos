@@ -56,6 +56,10 @@ export type SetupScreen = {
   formColumns?: number;
   /** Minimum height in px for the record grid. */
   gridMinHeight?: number;
+  /** Show Save/Cancel in the left toolbar while creating or editing. */
+  sidebarEditActions?: boolean;
+  /** Clear the editor and return to browse mode after a successful save. */
+  resetAfterSave?: boolean;
   orderBy?: string;
   searchOn?: string[];
   fixedFilter?: { column: string; value: string | number };

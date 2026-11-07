@@ -27,6 +27,18 @@ export type MasterDetailConfig = {
   showStock?: boolean;
   /** Width of the right-hand records panel (defaults to 320). */
   recordPanelWidth?: number;
+  /** Show Save/Cancel in the left toolbar while editing. */
+  sidebarEditActions?: boolean;
+  /** Clear header and line state after a successful save. */
+  resetAfterSave?: boolean;
+  /** Generate the next SIYY-MM-#### number when a new invoice begins. */
+  autoInvoiceNumber?: boolean;
+  /** Start a new document with one editable detail row. */
+  initialDetailRow?: boolean;
+  /** Show a Print button that opens an invoice print preview. */
+  printable?: boolean;
+  /** Columns the sidebar Search box queries (defaults to the header PK). */
+  searchOn?: string[];
 };
 
 const s = (col: string, label: string, extra: Partial<FieldSpec> = {}): FieldSpec => ({
@@ -46,6 +58,11 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     lineTotalLabel: "Subtotal",
     showStock: true,
     recordPanelWidth: 250,
+    printable: true,
+    sidebarEditActions: true,
+    resetAfterSave: true,
+    autoInvoiceNumber: true,
+    initialDetailRow: true,
     headerFields: [
       s("S_Inv_ID", "Invoice No", {
         inlineLabel: true,
@@ -53,8 +70,8 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
         companionCol: "S_Inv_No_Manual",
       }),
       s("S_Inv_date", "Date", { type: "date", inlineLabel: true, labelAlign: "right" }),
-      s("Sales_Order_No", "Order No", { inlineLabel: true, labelAlign: "right" }),
-      s("Transport_Name", "Transport", { inlineLabel: true, labelAlign: "right" }),
+      s("Sales_Order_No", "Order No", { inlineLabel: true, labelAlign: "right", defaultValue: "1" }),
+      s("Transport_Name", "Transport", { inlineLabel: true, labelAlign: "right", defaultValue: "SELF" }),
       s("Destination", "Destination", { inlineLabel: true, labelAlign: "right" }),
       s("Acc_Cus_ID", "Customer", {
         type: "select",
@@ -88,6 +105,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
         zone: "footer",
         inlineLabel: true,
         labelAlign: "right",
+        defaultValue: true,
       }),
       s("S_Inv_No_Manual", "Manual No", { hidden: true }),
       s("G_Total", "Grand Total", { type: "money", readOnly: true, hidden: true }),
@@ -96,7 +114,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     detailFk: "S_Inv_ID",
     detailFields: [
       s("Godown_ID", "Store", { type: "select", lookup: "godown", defaultValue: 1 }),
-      s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem" }),
+      s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem", defaultValue: 5120025 }),
       s("Qty", "Qty", { type: "number" }),
       s("Sales_Price", "Price", { type: "money" }),
       s("Product_Discount", "Discount%", { type: "money" }),
@@ -268,11 +286,14 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
   },
 
   creditVoucherCash: {
-    title: "Voucher Cash",
+    title: "Credit Voucher Cash",
     caption: "Credit Vouchers: Select or create a new Credit voucher...",
     headerTable: "Credit_Voucher_Cash",
     headerPk: "CC_Voucher_ID",
     headerDateCol: "Voucher_Date",
+    sidebarEditActions: true,
+    resetAfterSave: true,
+    initialDetailRow: true,
     headerFields: [
       s("CC_Voucher_ID", "Voucher No"),
       s("Voucher_Date", "Date", { type: "date" }),

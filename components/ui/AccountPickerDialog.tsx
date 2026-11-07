@@ -36,7 +36,10 @@ export default function AccountPickerDialog({
   const findRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) findRef.current?.focus();
+    if (!open) return;
+    setSearch("");
+    setSelectedKey(null);
+    findRef.current?.focus();
   }, [open]);
 
   useEffect(() => {
