@@ -211,6 +211,38 @@ body {
   font-weight: 600;
 }
 
+/* Compact setup forms keep tall, single-column editors and their record grid
+   visible together without forcing an initial vertical scroll. */
+.compact-setup .inp,
+.compact-setup .sel,
+.compact-setup .txt {
+  min-height: 21px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.compact-setup .lbl {
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.compact-setup .btn-sm {
+  min-height: 21px;
+  padding: 1px 7px;
+  font-size: 11px;
+}
+
+.compact-setup .grid thead th {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.compact-setup .grid tbody td {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
 /* ---------------- Grid ---------------- */
 .grid {
   width: 100%;
@@ -262,6 +294,24 @@ table.grid {
   overflow: auto;
   border: 1px solid var(--grid-border);
   background: #fff;
+}
+
+/* Fixed transaction grids must fit their panel without an initial horizontal scroll. */
+.fit-detail-grid table.grid {
+  min-width: 0;
+}
+
+.fit-detail-grid .grid thead th,
+.fit-detail-grid .grid tbody td {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.fit-detail-grid .inp,
+.fit-detail-grid .sel {
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
 }
 
 /* ---------------- Misc ---------------- */

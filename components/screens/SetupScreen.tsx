@@ -340,11 +340,15 @@ export default function SetupScreen({ config, onStatus }: Props) {
         </div>
 
         {/* form + grid */}
-        <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto">
-          <fieldset className="groupbox p-3 shrink-0">
+        <div
+          className={`flex min-w-0 flex-1 flex-col overflow-y-auto ${
+            config.compactForm ? "compact-setup gap-2" : "gap-3"
+          }`}
+        >
+          <fieldset className={`groupbox shrink-0 ${config.compactForm ? "p-2" : "p-3"}`}>
             <legend className="fieldset-legend px-1">Record</legend>
             <div
-              className="grid gap-x-4 gap-y-2"
+              className={`grid gap-x-4 ${config.compactForm ? "gap-y-1" : "gap-y-2"}`}
               style={{
                 gridTemplateColumns: `repeat(${config.formColumns ?? 3}, minmax(0, 1fr))`,
               }}

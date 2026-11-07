@@ -26,8 +26,8 @@ type LedgerResponse = {
 };
 
 const COMPANY = [
-  "M. M. Ali Shah Poultry Complex",
-  "Chowkbazar, Chittagong, Bangladesh.",
+  "M. Ali Shah Poultry Complex",
+  "Ruznul Market (Ground floor), Chowkbazar, Chittagong, Bangladesh.",
   "Ph: 031-635145, 2860285, 01721-021424, 01824-664314, 01711-114108",
 ];
 
@@ -60,6 +60,18 @@ function money(value: number | null | undefined): string {
   });
 }
 
+function isoDateOffset(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function resizeReportWindow(width: number, height: number) {
+  window.dispatchEvent(
+    new CustomEvent("accinv:resize-active-window", { detail: { width, height } })
+  );
+}
+
 type Props = { onStatus?: (text: string) => void };
 
 export default function CustomerLedgerScreen({ onStatus }: Props) {
@@ -67,8 +79,8 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
   const [accountLabel, setAccountLabel] = useState("");
   const [items, setItems] = useState<LookupItem[]>([]);
   const [itemId, setItemId] = useState<string>("");
-  const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 10));
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(() => isoDateOffset(-7));
+  const [to, setTo] = useState(() => isoDateOffset(0));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -103,7 +115,10 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
       const res = await apiGet<LedgerResponse>(`/api/reports/customerLedger?${qs.toString()}`);
       if (res.ok) {
         setData(res);
-        if (showPreview) setPreview(true);
+        if (showPreview) {
+          setPreview(true);
+          resizeReportWindow(1180, 720);
+        }
         onStatusRef.current?.(`${res.rows.length} transaction(s)`);
       } else {
         setData(null);
@@ -198,16 +213,17 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
   });
 
   const report = data ? (
-    <div className="mx-auto bg-white p-5" style={{ width: "100%", maxWidth: 1100, border: "1px solid #c2d3e3" }}>
+    <div className="print-area h-full min-h-full w-full bg-white p-5" style={{ border: 0, color: "#111" }}>
       <div className="flex items-start justify-between">
-        <div style={{ flex: 1, textAlign: "center" }}>
+        <div style={{ flex: 1, textAlign: "left" }}>
           {COMPANY.map((line, i) => (
             <div
               key={i}
               style={{
                 fontWeight: i === 0 ? 700 : 400,
-                fontSize: i === 0 ? 17 : 11,
-                color: "#1c2b3a",
+                fontStyle: i === 0 ? "italic" : "normal",
+                fontSize: i === 0 ? 19 : 11,
+                color: "#111",
               }}
             >
               {line}
@@ -219,22 +235,22 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         </div>
       </div>
 
-      <div style={{ marginTop: 12, textAlign: "center", fontSize: 15, fontWeight: 700 }}>
+      <div style={{ marginTop: 12, textAlign: "left", fontSize: 15, fontWeight: 700 }}>
         Customer Ledger
       </div>
       <div style={{ marginTop: 6, fontSize: 11 }}>
         (Period : {fmtDate(from)} To {fmtDate(to)}
       </div>
-      <div style={{ fontSize: 11 }}>{data.accountPath}</div>
+      <div style={{ fontSize: 11, fontWeight: 700 }}>{data.accountPath}</div>
       <div style={{ fontSize: 11, marginBottom: 8 }}>{data.customerLine}</div>
 
-      <div style={{ width: "100%", border: "1px solid #c2d3e3", background: "#fff" }}>
+      <div style={{ width: "100%", border: "1px solid #555", background: "#fff" }}>
         {/* header row */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: GRID_TEMPLATE,
-            background: "linear-gradient(to bottom,#eaf2fb,#d3e3f5)",
+            background: "#eeeeee",
           }}
         >
           {COLS.map((c, i) => (
@@ -245,7 +261,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
                 padding: "5px 8px",
                 fontWeight: 600,
                 color: "#24435f",
-                borderRight: i < COLS.length - 1 ? "1px solid #b8cee4" : undefined,
+                borderRight: i < COLS.length - 1 ? "1px solid #777" : undefined,
               }}
             >
               {c.label}
@@ -260,7 +276,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             style={{
               display: "grid",
               gridTemplateColumns: GRID_TEMPLATE,
-              borderTop: "1px solid #dbe6f0",
+              borderTop: "1px solid #777",
             }}
           >
             {cells.map((cell, ci) => (
@@ -268,7 +284,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
                 key={ci}
                 style={{
                   ...cellStyle(ci, cell.bold),
-                  borderRight: ci < COLS.length - 1 ? "1px solid #dbe6f0" : undefined,
+                  borderRight: ci < COLS.length - 1 ? "1px solid #777" : undefined,
                 }}
               >
                 {cell.node ?? cell.text ?? ""}
@@ -285,7 +301,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     return (
       <div className="flex h-full flex-col bg-[#eef4fa]">
         <div
-          className="flex items-center gap-2 border-b px-3 py-1.5"
+          className="print-hide flex items-center gap-2 border-b px-3 py-1.5"
           style={{ background: "linear-gradient(to bottom,#f7fbff,#e4eef9)", borderColor: "#8fb2d6" }}
         >
           <button className="btn btn-sm" onClick={() => window.print()}>
@@ -295,6 +311,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             className="btn btn-sm"
             onClick={() => {
               setPreview(false);
+              resizeReportWindow(720, 460);
             }}
           >
             Back to Criteria
@@ -303,14 +320,20 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             Customer Ledger — {data.accountPath}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto p-3">{report}</div>
+        <div className="min-h-0 flex-1 overflow-auto bg-white">{report}</div>
       </div>
     );
   }
 
   /* ---------------- criteria screen ---------------- */
+  const clearCriteria = () => {
+    setData(null);
+    setError(null);
+    setPreview(false);
+  };
+
   return (
-    <div className="flex h-full flex-col bg-[#eef4fa]">
+    <div className="flex h-full bg-[#eef4fa]">
       <AccountPickerDialog
         open={pickerOpen}
         title="Report Criteria Screen — Select Account Head"
@@ -319,111 +342,97 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         onSelect={pickAccount}
       />
 
-      <div className="px-3 pt-2 text-[13px] font-semibold" style={{ color: "#20527d" }}>
-        Report Criteria Screen
-      </div>
+      <aside
+        className="flex w-[118px] shrink-0 flex-col items-center gap-4 border-r px-3 py-5"
+        style={{
+          borderColor: "#89b4d8",
+          background: "linear-gradient(to right,#0d8fb9,#22b8d0)",
+        }}
+      >
+        <button className="btn w-full" onClick={() => load(false)} disabled={loading}>
+          {loading ? "Loading…" : "Refresh"}
+        </button>
+        <div className="h-7" />
+        <button className="btn btn-primary w-full" onClick={() => load(true)} disabled={loading}>
+          Preview
+        </button>
+        <div
+          className="flex h-9 w-9 items-center justify-center rounded-full border text-[18px] font-bold"
+          style={{ borderColor: "#76d7e7", color: "#e9fcff", background: "#118eaf" }}
+        >
+          ↻
+        </div>
+        <div className="mt-auto w-full">
+          <button className="btn w-full" onClick={clearCriteria}>
+            ✕ Close
+          </button>
+        </div>
+      </aside>
 
-      <fieldset className="groupbox mx-3 mt-2 p-3">
-        <legend className="fieldset-legend px-1">Accounts Ledger (Item Wise)</legend>
-        <div className="grid grid-cols-4 items-end gap-x-4 gap-y-2">
-          <div className="col-span-2">
-            <label className="lbl">Account Head:</label>
-            <div className="flex items-center gap-1">
-              <input
-                className="inp"
-                readOnly
-                value={accountLabel ? `${data?.accountPath ?? accountLabel}` : ""}
-                placeholder="Select an account head…"
-              />
-              <button
-                type="button"
-                className="btn btn-sm shrink-0"
-                title="Select from Chart of Accounts"
-                onClick={() => setPickerOpen(true)}
-              >
-                …
-              </button>
-            </div>
-          </div>
-          <div className="col-span-2">
-            <label className="lbl">Item:</label>
-            <div className="flex items-center gap-1">
-              <select
-                className="sel"
-                value={itemId}
-                onChange={(e) => {
-                  setItemId(e.target.value);
-                  setData(null);
-                  setPreview(false);
-                }}
-              >
-                <option value="">— all items —</option>
-                {items.map((it) => (
-                  <option key={String(it.value)} value={String(it.value)}>
-                    {it.label}
-                  </option>
-                ))}
-              </select>
-              <button type="button" className="btn btn-sm shrink-0" disabled>
-                …
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="lbl">Date From :</label>
-            <input type="date" className="inp" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </div>
-          <div>
-            <label className="lbl">Date To :</label>
-            <input type="date" className="inp" value={to} onChange={(e) => setTo(e.target.value)} />
-          </div>
-          <div className="col-span-2 flex items-center gap-2">
-            <button className="btn" onClick={() => load(false)} disabled={loading}>
-              {loading ? "Loading…" : "Refresh"}
-            </button>
-            <button className="btn btn-primary" onClick={() => load(true)} disabled={loading}>
-              Preview
-            </button>
+      <main className="min-w-0 flex-1 p-4">
+        <div
+          className="mb-4 px-3 py-2 text-center text-[15px] font-semibold"
+          style={{ color: "#075579", background: "linear-gradient(to bottom,#36c9db,#18abc5)" }}
+        >
+          Accounts Ledger (Item Wise)
+        </div>
+
+        <fieldset className="groupbox p-4">
+          <div className="grid grid-cols-[105px_1fr_32px] items-center gap-x-2 gap-y-3">
+            <label className="lbl text-right">Account Head:</label>
+            <input
+              className="inp"
+              readOnly
+              value={accountLabel ? data?.accountPath ?? accountLabel : ""}
+              placeholder="All Account Heads"
+            />
             <button
-              className="btn"
-              onClick={() => {
-                setData(null);
-                setError(null);
-                setPreview(false);
+              type="button"
+              className="btn btn-sm"
+              title="Select from Chart of Accounts"
+              onClick={() => setPickerOpen(true)}
+            >
+              …
+            </button>
+
+            <label className="lbl text-right">Item:</label>
+            <select
+              className="sel"
+              value={itemId}
+              onChange={(e) => {
+                setItemId(e.target.value);
+                clearCriteria();
               }}
             >
-              Close
+              <option value="">— all items —</option>
+              {items.map((it) => (
+                <option key={String(it.value)} value={String(it.value)}>
+                  {it.label}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn btn-sm" disabled>
+              …
             </button>
+
+            <label className="lbl text-right">Date From:</label>
+            <div className="col-span-2 grid grid-cols-[1fr_74px_1fr] items-center gap-2">
+              <input type="date" className="inp" value={from} onChange={(e) => setFrom(e.target.value)} />
+              <label className="lbl text-right">Date To:</label>
+              <input type="date" className="inp" value={to} onChange={(e) => setTo(e.target.value)} />
+            </div>
           </div>
-        </div>
-      </fieldset>
+        </fieldset>
 
-      {error ? <div className="px-3 pt-2 text-[11px] text-red-700">⚠ {error}</div> : null}
-
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        {data ? (
-          report
-        ) : (
-          <div className="text-[12px]" style={{ color: "#5a6a78" }}>
-            {loading
-              ? "Loading…"
-              : "Optionally select an Account Head, then click Preview to see the Customer Ledger."}
+        {error ? <div className="mt-3 text-[11px] text-red-700">⚠ {error}</div> : null}
+        {!error ? (
+          <div className="mt-3 text-[11px]" style={{ color: "#5a6a78" }}>
+            {data
+              ? data.rows.length + " transaction(s) ready. Click Preview to open the report."
+              : "Account Head is optional. Select criteria and click Preview."}
           </div>
-        )}
-      </div>
-
-      <div className="statusbar flex items-center justify-end gap-2 px-3 py-2">
-        <button
-          className="btn"
-          onClick={() => {
-            setData(null);
-            setError(null);
-            setPreview(false);
-          }}
-        >
-          Close
-        </button>
-      </div>
+        ) : null}
+      </main>
     </div>
   );
 }

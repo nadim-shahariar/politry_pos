@@ -23,6 +23,10 @@ export type MasterDetailConfig = {
   headerLayout?: "grid" | "classic";
   /** Label for the computed per-line total column in classic mode. */
   lineTotalLabel?: string;
+  /** Optional fixed widths that make a wide detail grid fit its panel. */
+  detailColumnWidths?: Record<string, number>;
+  lineTotalWidth?: number;
+  fitDetailGrid?: boolean;
   /** Classic layout only: show a read-only live stock indicator. */
   showStock?: boolean;
   /** Width of the right-hand records panel (defaults to 320). */
@@ -56,6 +60,17 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     headerDateCol: "S_Inv_date",
     headerLayout: "classic",
     lineTotalLabel: "Subtotal",
+    fitDetailGrid: true,
+    lineTotalWidth: 80,
+    detailColumnWidths: {
+      Godown_ID: 110,
+      Acc_Item_Sales_ID: 120,
+      Qty: 55,
+      Sales_Price: 70,
+      Product_Discount: 75,
+      Status: 60,
+      Descs: 75,
+    },
     showStock: true,
     recordPanelWidth: 250,
     printable: true,
@@ -138,28 +153,75 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     headerTable: "Sales_Return",
     headerPk: "SR_Inv_ID",
     headerDateCol: "SR_Date",
+    headerLayout: "classic",
+    lineTotalLabel: "Subtotal",
+    fitDetailGrid: true,
+    lineTotalWidth: 82,
+    detailColumnWidths: {
+      Godown_ID: 115,
+      Acc_Item_Sales_ID: 180,
+      SR_Qty: 65,
+      SR_Rate: 75,
+      SR_Status: 70,
+      Descs: 120,
+    },
+   recordPanelWidth: 250,
+    sidebarEditActions: true,
+    resetAfterSave: true,
+    initialDetailRow: true,
     headerFields: [
-      s("SR_Inv_ID", "Return No"),
-      s("SR_Date", "Return Date", { type: "date" }),
-      s("S_Inv_ID", "Sales Invoice", { span: 2 }),
-      s("Acc_Emp_ID", "Salesman", { type: "select", lookup: "employee" }),
-      s("G_Total", "Total Amount", { type: "money", readOnly: true }),
-      s("Posted", "Posted", { type: "checkbox" }),
-      s("Descs", "Remarks", { type: "textarea", span: 3 }),
+      s("SR_Inv_ID", "Invoice ID", { inlineLabel: true, labelAlign: "right" }),
+      s("S_Inv_ID", "Sales Invoice", {
+        type: "select",
+        lookup: "salesInvoice",
+        inlineLabel: true,
+        labelAlign: "right",
+      }),
+      s("Acc_Cus_ID", "Customer", {
+        type: "select",
+        lookup: "customer",
+        inlineLabel: true,
+        labelAlign: "right",
+      }),
+      s("Acc_Emp_ID", "Posted By", {
+        type: "select",
+        lookup: "employee",
+        inlineLabel: true,
+        labelAlign: "right",
+        defaultValue: 1,
+      }),
+      s("Descs", "Comments", {
+        type: "textarea",
+        inlineLabel: true,
+        labelAlign: "right",
+      }),
+      s("SR_Date", "Date", {
+        type: "date",
+        zone: "right",
+        inlineLabel: true,
+        labelAlign: "right",
+      }),
+      s("Posted", "Posted", {
+        type: "checkbox",
+        zone: "footer",
+        inlineLabel: true,
+        labelAlign: "right",
+        defaultValue: true,
+      }),
+      s("G_Total", "Total Amount", { type: "money", readOnly: true, hidden: true }),
     ],
     detailTable: "Sales_Return_Detail",
     detailFk: "SR_Inv_ID",
     detailFields: [
-      s("Acc_Item_Sales_ID", "Item", { type: "select", lookup: "salesItem" }),
-      s("Godown_ID", "Godown", { type: "select", lookup: "godown", defaultValue: 1 }),
+      s("Godown_ID", "Store", { type: "select", lookup: "godown", defaultValue: 1 }),
+      s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem" }),
       s("SR_Qty", "Qty", { type: "number" }),
       s("SR_Rate", "Rate", { type: "money" }),
-      s("SR_Status", "Status"),
-      s("Descs", "Remarks"),
+      s("SR_Status", "Status", { defaultValue: "Sales Return" }),
+      s("Descs", "Particulars"),
     ],
     amount: { qty: "SR_Qty", rate: "SR_Rate", total: "Amount" },
   },
-
   purchaseOrder: {
     title: "Purchase Order",
     caption: "Purchase Order: Select or create a new order...",
