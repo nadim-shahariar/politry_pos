@@ -118,9 +118,36 @@ export default function SetupScreen({ config, onStatus }: Props) {
       setError("Select a record first.");
       return;
     }
+    setValues((current) => {
+      const next = { ...current };
+      for (const field of config.fields) {
+        if (
+          field.defaultValue !== undefined &&
+          (next[field.col] === "" || next[field.col] === null || next[field.col] === undefined)
+        ) {
+          next[field.col] = field.defaultValue;
+        }
+      }
+      return next;
+    });
     setMode("edit");
     setError(null);
     onStatus?.("Editing record");
+  }
+
+  function cancelEdit() {
+    if (selected >= 0 && rows[selected]) {
+      const row = rows[selected];
+      setValues({ ...row });
+      setOriginalKeys({ [config.pk]: row[config.pk] });
+    } else {
+      setValues({});
+      setOriginalKeys(null);
+      setSelected(-1);
+    }
+    setMode("browse");
+    setError(null);
+    onStatus?.("Ready");
   }
 
   function doSelect(index: number, row: Record<string, unknown>) {
@@ -129,7 +156,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
     const keys: Record<string, unknown> = {};
     keys[config.pk] = row[config.pk];
     setOriginalKeys(keys);
-    setMode("edit");
+    setMode(config.sidebarEditActions ? "browse" : "edit");
     onStatus?.(String(row[config.pk] ?? ""));
   }
 
@@ -168,6 +195,15 @@ export default function SetupScreen({ config, onStatus }: Props) {
     }
     flash("Record saved.");
     onStatus?.("Record saved");
+
+    if (config.resetAfterSave) {
+      setValues({});
+      setOriginalKeys(null);
+      setSelected(-1);
+      setMode("browse");
+      await load();
+      return;
+    }
 
     if (keepNew) {
       doNew();
@@ -268,13 +304,34 @@ export default function SetupScreen({ config, onStatus }: Props) {
       <div className="flex min-h-0 flex-1 gap-3 p-3">
         {/* left toolbar */}
         <div className="flex w-[92px] flex-col gap-1.5">
-          <button className="btn" onClick={doNew}>
-            New
-          </button>
-          <button className="btn" onClick={doEdit} disabled={!hasRecord}>
-            Edit
-          </button>
-          <button className="btn" onClick={doDelete} disabled={!hasRecord}>
+          {config.sidebarEditActions && mode !== "browse" ? (
+            <>
+              <button className="btn btn-primary" onClick={() => save(false, false)}>
+                Save
+              </button>
+              <button className="btn" onClick={cancelEdit}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn" onClick={doNew}>
+                New
+              </button>
+              <button
+                className="btn"
+                onClick={doEdit}
+                disabled={!hasRecord && !config.sidebarEditActions}
+              >
+                Edit
+              </button>
+            </>
+          )}
+          <button
+            className="btn"
+            onClick={doDelete}
+            disabled={!hasRecord && !config.sidebarEditActions}
+          >
             Delete
           </button>
           <button className="btn" onClick={() => setShowSearch((s) => !s)}>
@@ -298,6 +355,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
                   field={f}
                   value={values[f.col]}
                   onChange={(v) => setValues((prev) => ({ ...prev, [f.col]: v }))}
+                  disabled={config.sidebarEditActions && mode === "browse"}
                   onPick={f.picker ? () => setPickerField(f) : undefined}
                 />
               ))}
@@ -380,15 +438,19 @@ export default function SetupScreen({ config, onStatus }: Props) {
         >
           Close
         </button>
-        <button className="btn btn-primary" onClick={() => save(false, false)}>
-          Save
-        </button>
-        <button className="btn" onClick={() => save(false, true)}>
-          Save &amp; New
-        </button>
-        <button className="btn" onClick={() => save(true, false)}>
-          Save &amp; Close
-        </button>
+        {!config.sidebarEditActions ? (
+          <>
+            <button className="btn btn-primary" onClick={() => save(false, false)}>
+              Save
+            </button>
+            <button className="btn" onClick={() => save(false, true)}>
+              Save &amp; New
+            </button>
+            <button className="btn" onClick={() => save(true, false)}>
+              Save &amp; Close
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ type Props = {
 export default function MenuBar({ onOpen, onExit }: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [dropdownLeft, setDropdownLeft] = useState(4);
   const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,6 +36,10 @@ export default function MenuBar({ onOpen, onExit }: Props) {
       onExit();
       return;
     }
+    if (node.screen === "databaseBackupDownload") {
+      window.location.assign("/api/admin/backup/download");
+      return;
+    }
     onOpen(node.id, node.caption);
   }
 
@@ -49,10 +54,18 @@ export default function MenuBar({ onOpen, onExit }: Props) {
             className={`menu-item ${openIndex === i ? "open" : ""}`}
             onMouseDown={(e) => {
               e.preventDefault();
+              if (!root.children?.length) {
+                activate(root);
+                return;
+              }
+              setDropdownLeft(e.currentTarget.offsetLeft);
               setOpenIndex(openIndex === i ? null : i);
             }}
-            onMouseEnter={() => {
-              if (openIndex !== null) setOpenIndex(i);
+            onMouseEnter={(e) => {
+              if (openIndex !== null) {
+                setDropdownLeft(e.currentTarget.offsetLeft);
+                setOpenIndex(i);
+              }
             }}
           >
             {root.caption}
@@ -70,6 +83,7 @@ export default function MenuBar({ onOpen, onExit }: Props) {
           }}
           hoverId={hoverIndex}
           setHoverId={setHoverIndex}
+          left={dropdownLeft}
         />
       )}
     </div>
@@ -82,17 +96,19 @@ function Dropdown({
   onClose,
   hoverId,
   setHoverId,
+  left,
 }: {
   items: MenuNode[];
   onActivate: (n: MenuNode) => void;
   onClose: () => void;
   hoverId: number | null;
   setHoverId: (id: number | null) => void;
+  left: number;
 }) {
   const [submenuId, setSubmenuId] = useState<number | null>(null);
 
   return (
-    <div className="dropdown" style={{ left: 4, top: "100%" }}>
+    <div className="dropdown" style={{ left, top: "100%" }}>
       {items.map((item) => (
         <div key={item.id} className="relative">
           <div

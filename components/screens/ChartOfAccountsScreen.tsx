@@ -219,7 +219,6 @@ export default function ChartOfAccountsScreen({ onStatus }: Props) {
         return;
       }
     }
-    setMode("edit");
     flash(createdId !== null ? "Account created — revealed in the tree." : "Account saved.");
     onStatus?.("Saved");
 
@@ -234,9 +233,17 @@ export default function ChartOfAccountsScreen({ onStatus }: Props) {
         return next;
       });
       await load();
-      setSelectedKey(`h${createdId}`);
+      setSelectedKey(`t${typeId}`);
+      setDraftId(null);
+      setDraftTypeId(typeId);
+      setHead("");
+      setSubhead("");
+      setOpBal("0");
+      setActive(true);
+      setMode("new");
     } else {
       await load();
+      setMode("edit");
     }
   }
 
