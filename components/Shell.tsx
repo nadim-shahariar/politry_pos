@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import MenuBar from "./MenuBar";
 import ChildWindow, { type WindowState } from "./ChildWindow";
 import ScreenHost from "./ScreenHost";
+import LoginDialog from "./LoginDialog";
 import { getScreen } from "@/lib/screens";
+import type { AuthSession } from "@/lib/auth";
 
 const APP_TITLE =
   "AccinV Plus (Accounting & Inventory Solutions for M. M. Ali Shah Poultry Complex)";
@@ -13,8 +15,50 @@ export default function Shell() {
   const [wins, setWins] = useState<WindowState[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [statuses, setStatuses] = useState<Record<number, string>>({});
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginOpen, setLoginOpen] = useState(false);
   const idRef = useRef(1);
   const zRef = useRef(10);
+
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((result) => {
+        setSession(result.session ?? null);
+        setLoginOpen(!result.session);
+      })
+      .catch(() => setLoginOpen(true))
+      .finally(() => setAuthLoading(false));
+  }, []);
+
+  useEffect(() => {
+    function resizeActiveWindow(event: Event) {
+      const detail = (event as CustomEvent<{ width: number; height: number }>).detail;
+      if (!detail || activeId === null) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const width = Math.min(detail.width, vw - 80);
+      const height = Math.min(detail.height, vh - 140);
+      setWins((current) =>
+        current.map((win) =>
+          win.id === activeId
+            ? {
+                ...win,
+                w: width,
+                h: height,
+                x: Math.max(24, Math.round((vw - width) / 2)),
+                y: Math.max(16, Math.round((vh - height) / 3)),
+                maximized: false,
+              }
+            : win
+        )
+      );
+    }
+
+    window.addEventListener("accinv:resize-active-window", resizeActiveWindow);
+    return () => window.removeEventListener("accinv:resize-active-window", resizeActiveWindow);
+  }, [activeId]);
 
   const focus = useCallback((id: number) => {
     zRef.current += 1;
@@ -24,6 +68,10 @@ export default function Shell() {
 
   const openScreen = useCallback(
     (menuId: number, fallbackTitle: string) => {
+      if (!session) {
+        setLoginOpen(true);
+        return;
+      }
       const cfg = getScreen(menuId);
       const title = cfg?.title ?? fallbackTitle;
       setWins((current) => {
@@ -39,8 +87,10 @@ export default function Shell() {
         const idx = current.length % 8;
         const vw = typeof window !== "undefined" ? window.innerWidth : 1400;
         const vh = typeof window !== "undefined" ? window.innerHeight : 900;
-        const w = Math.min(1040, vw - 80);
-        const h = Math.min(680, vh - 140);
+        const preferredWidth = cfg?.kind === "custom" ? cfg.windowWidth : undefined;
+        const preferredHeight = cfg?.kind === "custom" ? cfg.windowHeight : undefined;
+        const w = Math.min(preferredWidth ?? 1040, vw - 80);
+        const h = Math.min(preferredHeight ?? 680, vh - 140);
         setActiveId(id);
         return [
           ...current,
@@ -48,8 +98,8 @@ export default function Shell() {
             id,
             menuId,
             title,
-            x: 24 + idx * 26,
-            y: 16 + idx * 26,
+            x: preferredWidth ? Math.max(24, Math.round((vw - w) / 2)) : 24 + idx * 26,
+            y: preferredHeight ? Math.max(16, Math.round((vh - h) / 3)) : 16 + idx * 26,
             w,
             h,
             z: zRef.current,
@@ -59,8 +109,17 @@ export default function Shell() {
         ];
       });
     },
-    []
+    [session]
   );
+
+  const logout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    setSession(null);
+    setWins([]);
+    setActiveId(null);
+    setStatuses({});
+    setLoginOpen(true);
+  }, []);
 
   const close = useCallback((id: number) => {
     setWins((w) => w.filter((x) => x.id !== id));
@@ -70,12 +129,12 @@ export default function Shell() {
   // Deep link: /?open=<menuId> opens that module on load.
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("open");
-    if (!raw) return;
+    if (authLoading || !session || !raw) return;
     const id = Number(raw);
     if (!Number.isNaN(id) && getScreen(id)) {
       openScreen(id, "Module");
     }
-  }, [openScreen]);
+  }, [authLoading, openScreen, session]);
 
   const minimize = useCallback((id: number) => {
     setWins((w) => w.map((x) => (x.id === id ? { ...x, minimized: true } : x)));
@@ -108,11 +167,21 @@ export default function Shell() {
           </div>
         </div>
 
-        <MenuBar onOpen={openScreen} onExit={() => setWins([])} />
+        <MenuBar
+          onOpen={openScreen}
+          onExit={() => setWins([])}
+          authenticated={Boolean(session)}
+          onLoginRequest={() => setLoginOpen(true)}
+          onLogout={logout}
+        />
 
         {/* toolbar */}
         <div className="flex h-[26px] items-center gap-1 border-b border-[#8fb2d6] px-2"
-          style={{ background: "linear-gradient(to bottom,#f7fbff,#e4eef9)" }}>
+          style={{
+            background: "linear-gradient(to bottom,#f7fbff,#e4eef9)",
+            pointerEvents: session ? "auto" : "none",
+            opacity: session ? 1 : 0.55,
+          }}>
           {[
             { icon: "⏮", title: "First" },
             { icon: "◀", title: "Previous" },
@@ -165,6 +234,14 @@ export default function Shell() {
               />
             </ChildWindow>
           ))}
+          {!authLoading && loginOpen && !session ? (
+            <LoginDialog
+              onAuthenticated={(authenticatedSession) => {
+                setSession(authenticatedSession);
+                setLoginOpen(false);
+              }}
+            />
+          ) : null}
         </div>
 
         {/* taskbar */}
@@ -192,7 +269,7 @@ export default function Shell() {
             ))}
           </div>
           <span className="text-[11px]" style={{ color: "#3a5064" }}>
-            {activeStatus}
+            {session ? `${session.userName} (${session.userType}) · ${activeStatus}` : "Login required"}
           </span>
         </div>
       </div>

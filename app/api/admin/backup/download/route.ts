@@ -1,51 +1,63 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { promisify } from "node:util";
 import { NextResponse } from "next/server";
-import { execute } from "@/lib/db";
+import { execute, queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-const execFileAsync = promisify(execFile);
+type BackupPathRow = { backupPath: string | null };
+type BackupBlobRow = { BackupData: Buffer };
 
-export async function GET() {
+function quoteSqlLiteral(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+export async function POST() {
   const database = process.env.DB_NAME || "MMALI";
-  const container = process.env.SQL_CONTAINER || "chickenhouse-sql";
   if (!/^[A-Za-z0-9_]+$/.test(database)) {
     return NextResponse.json({ ok: false, error: "Invalid database name." }, { status: 500 });
   }
 
-  const containerFile = "/var/opt/mssql/backup/database_backup.bak";
-  const tempDir = await mkdtemp(path.join(tmpdir(), "database-backup-"));
-  const hostFile = path.join(tempDir, "database_backup.bak");
-
   try {
-    await execute(
-      `BACKUP DATABASE [${database}] TO DISK = @file WITH INIT, COMPRESSION, STATS = 10`,
-      { file: containerFile }
+    const pathRow = await queryOne<BackupPathRow>(
+      `SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000)) AS backupPath`
     );
-    await execFileAsync("docker", ["cp", `${container}:${containerFile}`, hostFile], {
-      windowsHide: true,
-      timeout: 120_000,
-    });
-    const backup = await readFile(hostFile);
+    const basePath = String(pathRow?.backupPath ?? "").trim();
+    if (!basePath) {
+      throw new Error("SQL Server default backup directory is not configured.");
+    }
 
-    return new NextResponse(backup, {
+    const separator = basePath.includes("\\") ? "\\" : "/";
+    const backupFile = `${basePath.replace(/[\\/]+$/, "")}${separator}database_backup.bak`;
+
+    await execute(
+      `BACKUP DATABASE [${database}] TO DISK = @file
+       WITH COPY_ONLY, INIT, COMPRESSION, CHECKSUM, STATS = 5`,
+      { file: backupFile }
+    );
+    await execute(`RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM`, { file: backupFile });
+
+    const escapedFile = quoteSqlLiteral(backupFile);
+    const row = await queryOne<BackupBlobRow>(
+      `SELECT BulkColumn AS BackupData
+       FROM OPENROWSET(BULK N'${escapedFile}', SINGLE_BLOB) AS backup_file`
+    );
+    if (!row?.BackupData?.byteLength) {
+      throw new Error("SQL Server created an empty backup file.");
+    }
+
+    const body = new Uint8Array(row.BackupData);
+    return new NextResponse(body, {
       headers: {
         "Content-Type": "application/octet-stream",
         "Content-Disposition": 'attachment; filename="database_backup.bak"',
-        "Content-Length": String(backup.byteLength),
-        "Cache-Control": "no-store",
+        "Content-Length": String(body.byteLength),
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "X-Backup-Verified": "true",
       },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
-  } finally {
-    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

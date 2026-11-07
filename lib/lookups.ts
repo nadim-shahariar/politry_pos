@@ -26,6 +26,12 @@ const LOOKUPS: Record<string, LookupDef> = {
   employee: { table: "Employee", value: "Acc_Emp_ID", label: "E_Name", orderBy: "E_Name" },
   supplier: { table: "Supplier", value: "Acc_Sup_ID", label: "Firm_Name", orderBy: "Firm_Name" },
   customer: { table: "Customer", value: "Acc_Cus_ID", label: "Name", orderBy: "Name" },
+  salesInvoice: {
+    table: "Sales_Invoice",
+    value: "S_Inv_ID",
+    label: "S_Inv_ID",
+    orderBy: "S_Inv_date",
+  },
   salesItem: {
     table: "Sales_Item",
     value: "Acc_Item_Sales_ID",

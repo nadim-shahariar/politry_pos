@@ -155,7 +155,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       else blank[f.col] = f.type === "checkbox" ? false : "";
     }
     const today = new Date().toISOString().slice(0, 10);
-    if (config.autoInvoiceNumber) blank[config.headerDateCol] = today;
+    if (!blank[config.headerDateCol]) blank[config.headerDateCol] = today;
 
     setValues(blank);
     setOriginalKey(null);
@@ -593,16 +593,18 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
 
             {classic && (zoneOf("bottom").length > 0 || config.showStock) ? (
               <div className="mt-2 flex flex-wrap items-end gap-3 border-t border-[#dbe6f0] pt-2">
-                <input
-                  className="inp"
-                  style={{ width: 62 }}
-                  readOnly
-                  value={
-                    values.Acc_Cus_ID === null || values.Acc_Cus_ID === undefined
-                      ? ""
-                      : String(values.Acc_Cus_ID)
-                  }
-                />
+                {config.autoInvoiceNumber ? (
+                  <input
+                    className="inp"
+                    style={{ width: 62 }}
+                    readOnly
+                    value={
+                      values.Acc_Cus_ID === null || values.Acc_Cus_ID === undefined
+                        ? ""
+                        : String(values.Acc_Cus_ID)
+                    }
+                  />
+                ) : null}
                 {zoneOf("bottom").map(fieldNode)}
                 {config.showStock ? (
                   <div className="flex items-center gap-2">
@@ -655,18 +657,32 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto">
-            <table className="grid">
+          <div
+            className={`min-h-0 flex-1 ${
+              config.fitDetailGrid ? "fit-detail-grid overflow-y-auto overflow-x-hidden" : "overflow-auto"
+            }`}
+          >
+            <table className="grid" style={config.fitDetailGrid ? { tableLayout: "fixed" } : undefined}>
               <thead>
                 <tr>
                   {config.serialCol ? <th style={{ width: 36 }}>#</th> : null}
-                  {visibleDetailFields.map((f) => (
-                    <th key={f.col} style={{ minWidth: f.type === "select" ? 150 : 100 }}>
-                      {f.label}
-                    </th>
-                  ))}
+                  {visibleDetailFields.map((f) => {
+                    const fixedWidth = config.detailColumnWidths?.[f.col];
+                    return (
+                      <th
+                        key={f.col}
+                        style={
+                          fixedWidth
+                            ? { width: fixedWidth, minWidth: 0 }
+                            : { minWidth: f.type === "select" ? 150 : 100 }
+                        }
+                      >
+                        {f.label}
+                      </th>
+                    );
+                  })}
                   {config.amount ? (
-                    <th style={{ width: 110, textAlign: "right" }}>
+                    <th style={{ width: config.lineTotalWidth ?? 110, textAlign: "right" }}>
                       {config.lineTotalLabel ?? "Amount"}
                     </th>
                   ) : null}

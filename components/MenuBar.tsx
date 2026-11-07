@@ -6,9 +6,12 @@ import { MENU, type MenuNode } from "@/lib/menu";
 type Props = {
   onOpen: (menuId: number, title: string) => void;
   onExit: () => void;
+  authenticated: boolean;
+  onLoginRequest: () => void;
+  onLogout: () => void;
 };
 
-export default function MenuBar({ onOpen, onExit }: Props) {
+export default function MenuBar({ onOpen, onExit, authenticated, onLoginRequest, onLogout }: Props) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [dropdownLeft, setDropdownLeft] = useState(4);
@@ -36,19 +39,29 @@ export default function MenuBar({ onOpen, onExit }: Props) {
       onExit();
       return;
     }
+    if (node.id === 2) {
+      onLoginRequest();
+      return;
+    }
     if (node.screen === "databaseBackupDownload") {
-      window.location.assign("/api/admin/backup/download");
+      onOpen(119, node.caption);
       return;
     }
     onOpen(node.id, node.caption);
   }
 
-  const openRoot = openIndex !== null ? MENU[openIndex] : null;
+  const visibleMenu = authenticated
+    ? MENU
+    : MENU.filter((root) => root.id === 1).map((root) => ({
+        ...root,
+        children: root.children?.filter((child) => child.id === 2),
+      }));
+  const openRoot = openIndex !== null ? visibleMenu[openIndex] : null;
 
   return (
     <div ref={barRef} className="relative">
       <div className="win-menubar flex items-stretch px-1">
-        {MENU.map((root, i) => (
+        {visibleMenu.map((root, i) => (
           <div
             key={root.id}
             className={`menu-item ${openIndex === i ? "open" : ""}`}
@@ -71,6 +84,18 @@ export default function MenuBar({ onOpen, onExit }: Props) {
             {root.caption}
           </div>
         ))}
+        {authenticated ? (
+          <div
+            className="menu-item ml-auto"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setOpenIndex(null);
+              onLogout();
+            }}
+          >
+            Logout
+          </div>
+        ) : null}
       </div>
 
       {openRoot && (

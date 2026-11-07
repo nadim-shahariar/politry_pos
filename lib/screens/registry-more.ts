@@ -9,8 +9,8 @@ function chart(id: number, chartKey: string, title: string) {
   REGISTRY[id] = { kind: "chart", chartKey, title } satisfies ChartScreen;
 }
 
-function custom(id: number, componentKey: string, title: string) {
-  REGISTRY[id] = { kind: "custom", componentKey, title } satisfies CustomScreen;
+function custom(id: number, componentKey: string, title: string, windowWidth?: number, windowHeight?: number) {
+  REGISTRY[id] = { kind: "custom", componentKey, title, windowWidth, windowHeight } satisfies CustomScreen;
 }
 
 /* File */
@@ -51,7 +51,7 @@ custom(56, "yearEndDiscount", "Year End Discount");
 custom(58, "paymentReceiveCash", "Payment Receive Cash");
 custom(59, "paymentReceiveBank", "Payment Receive Bank");
 report(61, "customerList", "Customer List");
-custom(130, "customerLedger", "Customer Ledger");
+custom(130, "customerLedger", "Report Criteria Screen", 720, 460);
 report(62, "salesItemList", "Sales Items List");
 report(63, "salesTransaction", "Sales Transaction", ["date", "customer"]);
 report(64, "salesInvoiceRpt", "Sales Invoice", ["date", "customer"]);

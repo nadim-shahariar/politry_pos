@@ -56,6 +56,8 @@ export type SetupScreen = {
   formColumns?: number;
   /** Minimum height in px for the record grid. */
   gridMinHeight?: number;
+  /** Use tighter field, label, and grid spacing for tall single-column forms. */
+  compactForm?: boolean;
   /** Show Save/Cancel in the left toolbar while creating or editing. */
   sidebarEditActions?: boolean;
   /** Clear the editor and return to browse mode after a successful save. */
@@ -82,6 +84,8 @@ export type CustomScreen = {
   kind: "custom";
   componentKey: string;
   title: string;
+  windowWidth?: number;
+  windowHeight?: number;
 };
 
 export type ScreenConfig = SetupScreen | ReportScreen | ChartScreen | CustomScreen;

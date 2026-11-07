@@ -17,7 +17,7 @@ function buildConfig(): sql.config {
       enableArithAbort: true,
     },
     pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
-    requestTimeout: 120000,
+    requestTimeout: Number(process.env.DB_REQUEST_TIMEOUT || 300000),
     connectionTimeout: 30000,
   };
 }

@@ -170,8 +170,10 @@ export function LogonScreen() {
 
 export function BackupScreen() {
   const [info, setInfo] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState("Ready to create a full database backup.");
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [progress, setProgress] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -180,13 +182,57 @@ export function BackupScreen() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      const seconds = Math.floor((Date.now() - started) / 1000);
+      setElapsed(seconds);
+      setProgress((current) => Math.min(92, current + (current < 55 ? 3 : current < 80 ? 1 : 0.25)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
   async function runBackup() {
-    if (!window.confirm("Create a full database backup?")) return;
+    if (!window.confirm("Create, verify, and download a full database backup?")) return;
     setBusy(true);
-    setStatus("Backing up…");
-    const res = await apiSend<{ file: string }>("/api/admin/backup", "POST");
-    setBusy(false);
-    setStatus(res.ok ? `Backup written to ${res.file}` : `Failed: ${res.error}`);
+    setElapsed(0);
+    setProgress(3);
+    setStatus("Creating full SQL Server backup…");
+
+    try {
+      const response = await fetch("/api/admin/backup/download", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const result = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(result?.error || `Backup failed (HTTP ${response.status}).`);
+      }
+
+      setProgress(96);
+      setStatus("Backup verified. Preparing download…");
+      const backup = await response.blob();
+      if (!backup.size) throw new Error("The downloaded backup is empty.");
+
+      const url = URL.createObjectURL(backup);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "database_backup.bak";
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+
+      setProgress(100);
+      setStatus(`Full backup downloaded successfully (${(backup.size / 1024 / 1024).toFixed(1)} MB).`);
+    } catch (error) {
+      setProgress(0);
+      setStatus(`Failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -195,15 +241,34 @@ export function BackupScreen() {
         Database Backup
       </div>
       <div className="mb-2">Server: {info ?? "…"}</div>
-      <p className="mb-4">Creates a full backup of the MMALI database inside the SQL Server instance.</p>
+      <p className="mb-4">
+        Creates a verified, full COPY_ONLY backup of the database and downloads it as
+        <strong> database_backup.bak</strong>.
+      </p>
       <button className="btn btn-primary" onClick={runBackup} disabled={busy}>
-        Backup Now
+        {busy ? "Backup in progress…" : "Backup Now"}
       </button>
-      {status ? <div className="mt-3 text-[11px] text-[#20527d]">{status}</div> : null}
+
+      <div className="mt-4 max-w-[520px]">
+        <div className="mb-1 flex justify-between text-[11px]" style={{ color: "#20527d" }}>
+          <span>{status}</span>
+          <span>{busy ? `${Math.round(progress)}% · ${elapsed}s` : progress === 100 ? "100%" : ""}</span>
+        </div>
+        <div className="h-[16px] overflow-hidden border border-[#8fb2d6] bg-white p-[2px]">
+          <div
+            className="h-full transition-[width] duration-500"
+            style={{
+              width: `${progress}%`,
+              background: progress === 100
+                ? "linear-gradient(to bottom,#5fbd6a,#319343)"
+                : "linear-gradient(to bottom,#52a9e6,#1878bd)",
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
-
 export function RestoreScreen() {
   const [file, setFile] = useState("/var/opt/mssql/backup/MMALI.bak");
   const [status, setStatus] = useState<string | null>(null);

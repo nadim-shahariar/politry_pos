@@ -425,7 +425,8 @@ REGISTRY[52] = setup({
   searchOn: ["Name", "Address", "Phone1"],
   orderBy: "Acc_Cus_ID",
   formColumns: 1,
-  gridMinHeight: 130,
+  gridMinHeight: 170,
+  compactForm: true,
   sidebarEditActions: true,
   resetAfterSave: true,
   fields: [
