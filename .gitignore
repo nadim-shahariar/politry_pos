@@ -12,3 +12,6 @@ next-env.d.ts
 /_work
 /*.bak
 /*.zip
+
+# Local production launcher cache and process lock
+/.client-runtime

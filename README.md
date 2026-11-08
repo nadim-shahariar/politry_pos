@@ -23,3 +23,11 @@ npm run build
 Run `npm run build`, then `npm start`. Serve production through HTTPS so secure login cookies work.
 
 Keep `.env.local`, database backups, and local diagnostic files out of Git.
+
+## Windows client launcher
+
+Keep `Start-Software.bat` in the project folder beside `package.json` and the `scripts` folder. Install Node.js LTS (20 or newer), configure `.env.local`, and double-click the BAT file. For a Desktop shortcut, create a shortcut to the BAT file; do not move the BAT out of the project.
+
+The launcher installs dependencies on the first run or when packages/Node change, builds when source/configuration changes, and starts the production server with `npm start`. It opens Chrome, Edge, or the default browser after the app responds. Keep the server console open while using the app; Ctrl+C stops it. Database/server connectivity and valid configuration are still required.
+
+After pulling an update, close the existing server console and launch again. The launcher does not pull Git changes or change the database schema. If another app or `npm run dev` occupies port 3000, close it first. A second click reuses an already running production app. The first launch needs internet access for npm dependencies.
