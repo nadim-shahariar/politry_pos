@@ -69,7 +69,7 @@ export default function LookupSelect({
     : items;
 
   return (
-    <div className="min-w-0">
+    <div className="lookup-select min-w-0">
     <select
       className="sel"
       value={strValue}

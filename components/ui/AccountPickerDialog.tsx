@@ -17,6 +17,9 @@ type Props = {
   typeId?: number;
   /** Limit selectable accounts to the requested type. */
   restrictType?: boolean;
+  multiple?: boolean;
+  selectedIds?: number[];
+  onSelectMultiple?: (nodes: AccountTreeNode[]) => void;
   onClose: () => void;
   onSelect: (node: AccountTreeNode) => void;
 };
@@ -26,9 +29,13 @@ export default function AccountPickerDialog({
   title = "Chart of Accounts — Select an account",
   typeId,
   restrictType = false,
+  multiple = false,
+  selectedIds,
+  onSelectMultiple,
   onClose,
   onSelect,
 }: Props) {
+  const [checked, setChecked] = useState<Set<number>>(new Set());
   const [types, setTypes] = useState<AccountType[]>([]);
   const [heads, setHeads] = useState<AccountHead[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["root", "n1", "n3", "n5", "n7"]));
@@ -40,10 +47,11 @@ export default function AccountPickerDialog({
 
   useEffect(() => {
     if (!open) return;
+    setChecked(new Set(selectedIds));
     setSearch("");
     setSelectedKey(null);
     findRef.current?.focus();
-  }, [open]);
+  }, [open, selectedIds]);
 
   useEffect(() => {
     if (!open) return;
@@ -140,6 +148,38 @@ export default function AccountPickerDialog({
   }, [open, typeId, nodeMap]);
 
   if (!open) return null;
+
+  if (multiple) {
+    const query = search.trim().toLowerCase();
+    const visible = leaves.filter((node) => `${node.head?.Acc_Head_ID} ${node.firstLvl ?? ""} ${node.label}`.toLowerCase().includes(query));
+    return <div className="fixed inset-0 z-[2000] flex items-center justify-center" style={{ background: "rgba(10,30,55,0.35)" }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="win-window flex flex-col" style={{ width: 760, maxWidth: "95vw", height: 560, maxHeight: "90vh" }}>
+        <div className="win-titlebar flex items-center justify-between px-3 py-2"><strong>{title}</strong><button className="btn btn-sm" onClick={onClose}>✕</button></div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 bg-[#eef4fa] p-3">
+          <input ref={findRef} aria-label="Find customer" className="inp" placeholder="Search customer name or ID…" value={search} onChange={(event) => setSearch(event.target.value)} />
+          {error && <div role="alert" className="text-red-700">{error}</div>}
+          <div className="flex items-center gap-2">
+            <button className="btn btn-sm" disabled={loading} onClick={() => setChecked((previous) => new Set([...previous, ...visible.map((node) => Number(node.head!.Acc_Head_ID))]))}>Select matching</button>
+            <button className="btn btn-sm" onClick={() => setChecked(new Set())}>Clear selection</button>
+            <span>{checked.size} selected</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto border bg-white p-2">
+            {loading ? <p>Loading…</p> : visible.length === 0 ? <p>No customers found.</p> : visible.map((node) => {
+              const id = Number(node.head!.Acc_Head_ID);
+              return <label key={id} className="flex cursor-pointer items-center gap-2 border-b px-2 py-2">
+                <input type="checkbox" checked={checked.has(id)} onChange={() => setChecked((previous) => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; })} />
+                <span>{id} — {node.firstLvl && node.firstLvl !== node.label ? `${node.firstLvl} / ` : ""}{node.label}</span>
+              </label>;
+            })}
+          </div>
+        </div>
+        <div className="statusbar flex justify-end gap-2 p-3">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={loading || !!error || checked.size === 0} onClick={() => { onSelectMultiple?.(leaves.filter((node) => checked.has(Number(node.head!.Acc_Head_ID)))); onClose(); }}>Select customers ({checked.size})</button>
+        </div>
+      </div>
+    </div>;
+  }
 
   return (
     <div

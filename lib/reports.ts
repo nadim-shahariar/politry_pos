@@ -47,7 +47,7 @@ export const REPORTS: Record<string, ReportDef> = {
     description: "Purchase orders and their material lines.",
     filters: ["date", "supplier"],
     sql: `SELECT * FROM vPurchaseOrder_Invoice
-          WHERE (@from IS NULL OR PO_Date >= @from) AND (@to IS NULL OR PO_Date <= @to)
+          WHERE (@from IS NULL OR PO_Date >= @from) AND (@to IS NULL OR PO_Date < @to)
                 AND (@supplier IS NULL OR Firm_Name LIKE @supplier)
           ORDER BY PO_Date DESC, PO_ID`,
   },
@@ -55,7 +55,7 @@ export const REPORTS: Record<string, ReportDef> = {
     title: "Purchase Order Material List",
     filters: ["date"],
     sql: `SELECT * FROM vPur_Ord_MaterialList
-          WHERE (@from IS NULL OR PO_Date >= @from) AND (@to IS NULL OR PO_Date <= @to)
+          WHERE (@from IS NULL OR PO_Date >= @from) AND (@to IS NULL OR PO_Date < @to)
           ORDER BY PO_Date DESC`,
   },
   purchaseTransaction: {
@@ -63,14 +63,14 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT P_Inv_ID, P_Inv_Date, P_Inv_No, PO_ID, G_Total, Descs, Posted
           FROM Purchase_Invoice
-          WHERE (@from IS NULL OR P_Inv_Date >= @from) AND (@to IS NULL OR P_Inv_Date <= @to)
+          WHERE (@from IS NULL OR P_Inv_Date >= @from) AND (@to IS NULL OR P_Inv_Date < @to)
           ORDER BY P_Inv_Date DESC`,
   },
   purchaseInvoiceDetails: {
     title: "Purchase Invoice Details",
     filters: ["date"],
     sql: `SELECT * FROM vPurchase_Inv_MaterialList
-          WHERE (@from IS NULL OR P_Inv_Date >= @from) AND (@to IS NULL OR P_Inv_Date <= @to)
+          WHERE (@from IS NULL OR P_Inv_Date >= @from) AND (@to IS NULL OR P_Inv_Date < @to)
           ORDER BY P_Inv_Date DESC`,
   },
   productWisePurchase: {
@@ -80,7 +80,7 @@ export const REPORTS: Record<string, ReportDef> = {
           FROM Purchase_Invoice_Detail D
           JOIN Purchase_Item I ON D.Acc_Item_Pur_ID = I.Acc_Item_Pur_ID
           JOIN Purchase_Invoice H ON H.P_Inv_ID = D.P_Inv_ID
-          WHERE (@from IS NULL OR H.P_Inv_Date >= @from) AND (@to IS NULL OR H.P_Inv_Date <= @to)
+          WHERE (@from IS NULL OR H.P_Inv_Date >= @from) AND (@to IS NULL OR H.P_Inv_Date < @to)
           GROUP BY P_Item_Name ORDER BY Amount DESC`,
   },
   vendorWisePurchase: {
@@ -90,7 +90,7 @@ export const REPORTS: Record<string, ReportDef> = {
           FROM Purchase_Invoice H
           LEFT JOIN Purchase_Order PO ON H.PO_ID = PO.PO_ID
           LEFT JOIN Supplier S ON PO.Acc_Sup_ID = S.Acc_Sup_ID
-          WHERE (@from IS NULL OR H.P_Inv_Date >= @from) AND (@to IS NULL OR H.P_Inv_Date <= @to)
+          WHERE (@from IS NULL OR H.P_Inv_Date >= @from) AND (@to IS NULL OR H.P_Inv_Date < @to)
           GROUP BY S.Firm_Name ORDER BY Amount DESC`,
   },
   vendorBalance: {
@@ -106,7 +106,7 @@ export const REPORTS: Record<string, ReportDef> = {
     title: "Purchase Return",
     filters: ["date"],
     sql: `SELECT * FROM vAllPurchaseReturn_Details
-          WHERE (@from IS NULL OR PR_Date >= @from) AND (@to IS NULL OR PR_Date <= @to)
+          WHERE (@from IS NULL OR PR_Date >= @from) AND (@to IS NULL OR PR_Date < @to)
           ORDER BY PR_Date DESC`,
   },
   finishedProductReport: {
@@ -116,7 +116,7 @@ export const REPORTS: Record<string, ReportDef> = {
           FROM Finished_Product F
           JOIN Finished_Product_Detail D ON F.Finished_Prd_ID = D.Finished_Prd_ID
           LEFT JOIN Sales_Item I ON D.Acc_Sales_Item_ID = I.Acc_Item_Sales_ID
-          WHERE (@from IS NULL OR F.Prd_Date >= @from) AND (@to IS NULL OR F.Prd_Date <= @to)
+          WHERE (@from IS NULL OR F.Prd_Date >= @from) AND (@to IS NULL OR F.Prd_Date < @to)
           ORDER BY F.Prd_Date DESC`,
   },
   mixingInfo: {
@@ -142,7 +142,7 @@ export const REPORTS: Record<string, ReportDef> = {
     sql: `SELECT H.S_Inv_ID, H.S_Inv_date, C.Name AS Customer, H.G_Total, H.Sales_Order_No, H.Transport_Name, H.Posted
           FROM Sales_Invoice H
           LEFT JOIN Customer C ON H.Acc_Cus_ID = C.Acc_Cus_ID
-          WHERE (@from IS NULL OR H.S_Inv_date >= @from) AND (@to IS NULL OR H.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR H.S_Inv_date >= @from) AND (@to IS NULL OR H.S_Inv_date < @to)
                 AND (@customer IS NULL OR C.Name LIKE @customer)
           ORDER BY H.S_Inv_date DESC`,
   },
@@ -152,7 +152,7 @@ export const REPORTS: Record<string, ReportDef> = {
     sql: `SELECT S_Inv_ID, S_Inv_date, Name AS Customer, S_Item_Name AS Item, Qty, Sales_Price,
                  TotalAmt, G_Total, E_Name AS SalesOfficer
           FROM vSalesInvoice
-          WHERE (@from IS NULL OR S_Inv_date >= @from) AND (@to IS NULL OR S_Inv_date <= @to)
+          WHERE (@from IS NULL OR S_Inv_date >= @from) AND (@to IS NULL OR S_Inv_date < @to)
                 AND (@customer IS NULL OR Name LIKE @customer)
           ORDER BY S_Inv_date DESC`,
   },
@@ -162,7 +162,7 @@ export const REPORTS: Record<string, ReportDef> = {
     sql: `SELECT M.Name AS Customer, M.Address, M.S_Inv_ID, M.S_Inv_date, M.E_Name AS SalesOfficer,
                  M.S_Item_Name AS Item, M.Mes_Name AS Unit, M.Qty, M.Sales_Price, M.Sale_Sub_Total, M.Product_Discount
           FROM vSales_Inv_MaterialList M
-          WHERE (@from IS NULL OR M.S_Inv_date >= @from) AND (@to IS NULL OR M.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR M.S_Inv_date >= @from) AND (@to IS NULL OR M.S_Inv_date < @to)
                 AND (@customer IS NULL OR M.Name LIKE @customer)
           ORDER BY M.S_Inv_date DESC`,
   },
@@ -176,14 +176,14 @@ export const REPORTS: Record<string, ReportDef> = {
     title: "Sales Return",
     filters: ["date"],
     sql: `SELECT * FROM vAllSalesReturn_Details
-          WHERE (@from IS NULL OR SR_Date >= @from) AND (@to IS NULL OR SR_Date <= @to)
+          WHERE (@from IS NULL OR SR_Date >= @from) AND (@to IS NULL OR SR_Date < @to)
           ORDER BY SR_Date DESC`,
   },
   salesTargetRpt: {
     title: "Sales Target",
     filters: ["date"],
     sql: `SELECT * FROM vEmployee_SalesTarget
-          WHERE (@from IS NULL OR Target_Month_Year >= @from) AND (@to IS NULL OR Target_Month_Year <= @to)
+          WHERE (@from IS NULL OR Target_Month_Year >= @from) AND (@to IS NULL OR Target_Month_Year < @to)
           ORDER BY Target_Month_Year DESC`,
   },
   salesPriceHistory: {
@@ -230,7 +230,7 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT C.Name AS Customer, SUM(V.SalesQty) AS Qty, SUM(V.SalesAmt) AS Amount
           FROM vCustomerSalesQty_Amt V JOIN Customer C ON V.Acc_Cus_ID = C.Acc_Cus_ID
-          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date < @to)
           GROUP BY C.Name ORDER BY Amount DESC`,
   },
   productWiseSales: {
@@ -240,7 +240,7 @@ export const REPORTS: Record<string, ReportDef> = {
           FROM Sales_Invoice_detail D
           JOIN Sales_Item I ON D.Acc_Item_Sales_ID = I.Acc_Item_Sales_ID
           JOIN Sales_Invoice H ON H.S_Inv_ID = D.S_Inv_ID
-          WHERE (@from IS NULL OR H.S_Inv_date >= @from) AND (@to IS NULL OR H.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR H.S_Inv_date >= @from) AND (@to IS NULL OR H.S_Inv_date < @to)
           GROUP BY I.S_Item_Name ORDER BY Amount DESC`,
   },
   productWiseSalesQty: {
@@ -248,7 +248,7 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT I.S_Item_Name AS Product, SUM(V.Qty) AS Qty
           FROM vProduct_W_Sales_Actual_qty V JOIN Sales_Item I ON V.Acc_Item_Sales_ID = I.Acc_Item_Sales_ID
-          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date < @to)
           GROUP BY I.S_Item_Name ORDER BY Qty DESC`,
   },
   productWiseBonus: {
@@ -258,7 +258,7 @@ export const REPORTS: Record<string, ReportDef> = {
           FROM vCustomerSalesBonusQty V
           LEFT JOIN Customer C ON V.Acc_Cus_ID = C.Acc_Cus_ID
           LEFT JOIN Sales_Item I ON V.Acc_Item_Sales_ID = I.Acc_Item_Sales_ID
-          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date <= @to)
+          WHERE (@from IS NULL OR V.S_Inv_date >= @from) AND (@to IS NULL OR V.S_Inv_date < @to)
           ORDER BY V.S_Inv_date DESC`,
   },
 
@@ -273,7 +273,7 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT TOP 2000 Ledger_ID, Acc_Head_ID, First_Lvl AS Account, Voucher_Date, Voucher_ID, Particular, DR, CR, Posted
           FROM vAccountsLedger
-          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date <= @to)
+          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date < @to)
           ORDER BY Voucher_Date DESC, Ledger_ID DESC`,
   },
   cashBankBook: {
@@ -281,7 +281,7 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT TOP 2000 Voucher_Date, Voucher_ID, Particular, DR, CR
           FROM Ledger
-          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date <= @to)
+          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date < @to)
           ORDER BY Voucher_Date DESC, Ledger_ID DESC`,
   },
   voucherTransaction: {
@@ -289,7 +289,7 @@ export const REPORTS: Record<string, ReportDef> = {
     filters: ["date"],
     sql: `SELECT TOP 2000 Voucher_ID, Voucher_Date, Acc_Head_ID, Particular, DR, CR, Posted
           FROM Ledger
-          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date <= @to)
+          WHERE (@from IS NULL OR Voucher_Date >= @from) AND (@to IS NULL OR Voucher_Date < @to)
           ORDER BY Voucher_Date DESC, Ledger_ID DESC`,
   },
   accountsPayable: {

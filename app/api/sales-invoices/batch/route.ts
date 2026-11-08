@@ -1,7 +1,6 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import sql from "mssql";
-import { AUTH_COOKIE, readSessionToken } from "@/lib/auth";
+import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
 import { getPool } from "@/lib/db";
 import { getTableMeta, type TableMeta } from "@/lib/meta";
 import { coerceValue } from "@/lib/crud";
@@ -13,8 +12,8 @@ export async function POST(req: Request) {
   let transaction: sql.Transaction | undefined;
   let committed = false;
   try {
-    const session = readSessionToken((await cookies()).get(AUTH_COOKIE)?.value);
-    if (!session) return NextResponse.json({ ok: false, error: "Please log in again." }, { status: 401 });
+    await requireApiSession();
+    assertSameOrigin(req);
     const batch = validateSalesInvoiceBatch(await req.json());
     const [headerMeta, detailMeta] = await Promise.all([
       getTableMeta("Sales_Invoice"), getTableMeta("Sales_Invoice_detail"),
@@ -77,7 +76,7 @@ export async function POST(req: Request) {
       const phones = profile ? [profile.Phone1, profile.Phone2, profile.Phone3].map((p) => String(p ?? "").trim()).filter(Boolean).join(", ") : "";
       const destination = [String(profile?.Address ?? "").trim(), phones ? `Phone: ${phones}` : ""].filter(Boolean).join(". ");
       const invoiceId = `${prefix}${String(Number(numbers.sequence) + index + 1).padStart(4, "0")}`;
-      const total = lines.reduce((sum, line) => sum + line.qty * line.price, 0);
+      const total = lines.reduce((sum, line) => sum + Math.round((line.qty * line.price - line.discount + Number.EPSILON) * 100) / 100, 0);
       if (!Number.isFinite(total)) throw new Error(`Total in row ${index + 1} is too large.`);
       await insert(headerMeta, {
         S_Inv_ID: invoiceId, S_Inv_No_Manual: String(Number(numbers.manual) + index + 1),
@@ -106,6 +105,6 @@ export async function POST(req: Request) {
       try { await transaction.rollback(); } catch { /* SQL Server may already have rolled back. */ }
     }
     console.error("Batch invoice failed:", error);
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Batch could not be saved." }, { status: 400 });
+    return apiErrorResponse(error);
   }
 }

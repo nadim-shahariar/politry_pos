@@ -63,6 +63,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     fitDetailGrid: true,
     lineTotalWidth: 80,
     detailColumnWidths: {
+      Acc_Cus_ID: 180,
       Godown_ID: 110,
       Acc_Item_Sales_ID: 120,
       Qty: 55,
@@ -72,7 +73,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
       Descs: 75,
     },
     showStock: true,
-    recordPanelWidth: 250,
+     recordPanelWidth: 250,
     printable: true,
     sidebarEditActions: true,
     resetAfterSave: true,
@@ -88,13 +89,6 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
       s("Sales_Order_No", "Order No", { inlineLabel: true, labelAlign: "right", defaultValue: "1" }),
       s("Transport_Name", "Transport", { inlineLabel: true, labelAlign: "right", defaultValue: "SELF" }),
       s("Destination", "Destination", { inlineLabel: true, labelAlign: "right" }),
-      s("Acc_Cus_ID", "Customer", {
-        type: "select",
-        lookup: "accountsReceivable",
-        zone: "right",
-        inlineLabel: true,
-        labelAlign: "right",
-      }),
       s("Acc_Emp_ID", "Posted By", {
         type: "select",
         lookup: "employee",
@@ -109,7 +103,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
         inlineLabel: true,
         labelAlign: "right",
       }),
-      s("Collection_Date", "Collection Days", {
+      s("Collection_Date", "Collection Date", {
         type: "date",
         zone: "bottom",
         inlineLabel: true,
@@ -128,6 +122,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     detailTable: "Sales_Invoice_detail",
     detailFk: "S_Inv_ID",
     detailFields: [
+      s("Acc_Cus_ID", "Customer", { type: "select", lookup: "accountsReceivable" }),
       s("Godown_ID", "Store", { type: "select", lookup: "godown", defaultValue: 1, defaultLabel: "MMALI" }),
       s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem", defaultValue: 5120025, defaultLabel: "Chicken" }),
       s("Qty", "Qty", { type: "number" }),
@@ -154,7 +149,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     headerPk: "SR_Inv_ID",
     headerDateCol: "SR_Date",
     headerLayout: "classic",
-    lineTotalLabel: "Subtotal",
+    lineTotalLabel: "Return Amount",
     fitDetailGrid: true,
     lineTotalWidth: 82,
     detailColumnWidths: {
@@ -165,13 +160,13 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
       SR_Status: 70,
       Descs: 120,
     },
-   recordPanelWidth: 250,
+    recordPanelWidth: 250,
     sidebarEditActions: true,
     resetAfterSave: true,
     initialDetailRow: true,
     headerFields: [
-      s("SR_Inv_ID", "Invoice ID", { inlineLabel: true, labelAlign: "right" }),
-      s("S_Inv_ID", "Sales Invoice", {
+      s("SR_Inv_ID", "Return No", { inlineLabel: true, labelAlign: "right", readOnly: true }),
+      s("S_Inv_ID", "Sales Invoice (optional)", {
         type: "select",
         lookup: "salesInvoice",
         inlineLabel: true,
@@ -179,7 +174,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
       }),
       s("Acc_Cus_ID", "Customer", {
         type: "select",
-        lookup: "customer",
+        lookup: "accountsReceivable",
         inlineLabel: true,
         labelAlign: "right",
       }),
@@ -213,11 +208,11 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     detailTable: "Sales_Return_Detail",
     detailFk: "SR_Inv_ID",
     detailFields: [
-      s("Godown_ID", "Store", { type: "select", lookup: "godown", defaultValue: 1 }),
-      s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem" }),
-      s("SR_Qty", "Qty", { type: "number" }),
-      s("SR_Rate", "Rate", { type: "money" }),
-      s("SR_Status", "Status", { defaultValue: "Sales Return" }),
+      s("Godown_ID", "Store", { type: "select", lookup: "godown", defaultValue: 1, defaultLabel: "MMALI" }),
+      s("Acc_Item_Sales_ID", "Goods", { type: "select", lookup: "salesItem", defaultValue: 5120025, defaultLabel: "Chicken" }),
+      s("SR_Qty", "Return KG", { type: "number" }),
+      s("SR_Rate", "Rate / KG", { type: "money" }),
+      s("SR_Status", "Status", { defaultValue: "SR" }),
       s("Descs", "Particulars"),
     ],
     amount: { qty: "SR_Qty", rate: "SR_Rate", total: "Amount" },
@@ -357,7 +352,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     resetAfterSave: true,
     initialDetailRow: true,
     headerFields: [
-      s("CC_Voucher_ID", "Voucher No"),
+      s("CC_Voucher_ID", "Voucher No", { readOnly: true }),
       s("Voucher_Date", "Date", { type: "date" }),
       s("Acc_Dr_ID", "Debit A/C", {
         type: "select",
@@ -377,7 +372,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     detailFields: [
       s("Acc_Cr_ID", "Credit A/C", {
         type: "select",
-        lookup: "accHead",
+        lookup: "accountsReceivable",
         picker: { typeId: 15, title: "Chart of Accounts — Select the Credit A/C" },
       }),
       s("Amount", "Amount", { type: "money" }),

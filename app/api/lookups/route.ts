@@ -1,3 +1,4 @@
+import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
 import { NextResponse } from "next/server";
 import { isKnownLookup, resolveLookup } from "@/lib/lookups";
 
@@ -10,6 +11,7 @@ export async function GET(req: Request) {
   const limit = Number(url.searchParams.get("limit") ?? 2000);
 
   try {
+    await requireApiSession();
     if (!kind) {
       return NextResponse.json({ ok: false, error: "kind is required" }, { status: 400 });
     }
@@ -19,7 +21,6 @@ export async function GET(req: Request) {
     const items = await resolveLookup(kind, q, limit);
     return NextResponse.json({ ok: true, items });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }

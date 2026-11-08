@@ -1,3 +1,5 @@
+import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
+import { assertTableAccess } from "@/lib/dataAccess";
 import { NextResponse } from "next/server";
 import { execute } from "@/lib/db";
 import { ident, isValidIdentifier } from "@/lib/sql";
@@ -11,6 +13,9 @@ export async function DELETE(
 ) {
   const { table } = await params;
   try {
+    const session = await requireApiSession();
+    assertSameOrigin(req);
+    assertTableAccess(table, session, true);
     const body = await req.json().catch(() => ({}));
     const column: string = body?.column;
     const value = body?.value;
@@ -26,7 +31,6 @@ export async function DELETE(
     );
     return NextResponse.json({ ok: true, affected: res.rowsAffected?.[0] ?? 0 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }

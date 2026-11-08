@@ -3,10 +3,23 @@ import { isIP } from "node:net";
 
 const globalForDb = globalThis as unknown as {
   __chPool?: Promise<sql.ConnectionPool>;
+  __chMaintenance?: boolean;
 };
 
-function buildConfig(): sql.config {
-  const server = process.env.DB_SERVER || "192.168.1.12";
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required. Configure it in .env.local or the server environment.`);
+  return value;
+}
+
+export function getDatabaseName(): string {
+  const name = requiredEnv("DB_NAME");
+  if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error("DB_NAME contains unsupported characters.");
+  return name;
+}
+
+export function getDbConfig(database = getDatabaseName()): sql.config {
+  const server = requiredEnv("DB_SERVER");
   const trustServerCertificate = (process.env.DB_TRUST_CERT ?? "true") === "true";
   // Tedious passes this name to TLS, where recent Node versions reject IPs.
   // A placeholder is safe only when certificate identity checking is disabled.
@@ -19,9 +32,9 @@ function buildConfig(): sql.config {
   return {
     server,
     port: Number(process.env.DB_PORT || 1433),
-    user: process.env.DB_USER || "sa",
-    password: process.env.DB_PASSWORD || "",
-    database: process.env.DB_NAME || "MMALI",
+    user: requiredEnv("DB_USER"),
+    password: requiredEnv("DB_PASSWORD"),
+    database,
     options: {
       encrypt: (process.env.DB_ENCRYPT ?? "true") === "true",
       trustServerCertificate,
@@ -35,14 +48,33 @@ function buildConfig(): sql.config {
 }
 
 export function getPool(): Promise<sql.ConnectionPool> {
+  if (globalForDb.__chMaintenance) throw new Error("Database maintenance is in progress. Please try again shortly.");
   if (!globalForDb.__chPool) {
-    const pool = new sql.ConnectionPool(buildConfig());
+    const pool = new sql.ConnectionPool(getDbConfig());
     globalForDb.__chPool = pool.connect().catch((err) => {
       globalForDb.__chPool = undefined;
       throw err;
     });
   }
   return globalForDb.__chPool;
+}
+
+export function setDatabaseMaintenance(active: boolean): void {
+  globalForDb.__chMaintenance = active;
+}
+
+export async function closePool(): Promise<void> {
+  const pending = globalForDb.__chPool;
+  globalForDb.__chPool = undefined;
+  if (pending) await (await pending).close();
+}
+
+/** Restore runs from master using its own connection, never from the target pool. */
+export async function createAdminPool(): Promise<sql.ConnectionPool> {
+  const config = getDbConfig("master");
+  config.user = process.env.DB_ADMIN_USER || config.user;
+  config.password = process.env.DB_ADMIN_PASSWORD || config.password;
+  return new sql.ConnectionPool(config).connect();
 }
 
 export type Row = Record<string, unknown>;

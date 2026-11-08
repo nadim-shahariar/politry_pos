@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
-import { AUTH_COOKIE, createSessionToken, type AuthSession } from "@/lib/auth";
+import { AUTH_COOKIE, createSessionToken, SESSION_DURATION_SECONDS, type AuthSession } from "@/lib/auth";
+import { assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
 import { queryOne } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
+    assertSameOrigin(req);
+    if (process.env.NODE_ENV === "production" && req.headers.get("origin")?.startsWith("http://")) {
+      return NextResponse.json({ ok: false, error: "Production login requires HTTPS. Open the secure application address." }, { status: 400 });
+    }
     const body = await req.json().catch(() => ({}));
     const userType = String(body?.userType ?? "").trim();
     const userName = String(body?.userName ?? "").trim();
@@ -31,7 +36,7 @@ export async function POST(req: Request) {
       userName: user.E_Name,
       userType: user.User_Type_Name,
       employeeId: Number(user.Acc_Emp_ID),
-      expiresAt: Date.now() + 3650 * 24 * 60 * 60 * 1000,
+      expiresAt: Date.now() + SESSION_DURATION_SECONDS * 1000,
     };
     const response = NextResponse.json({ ok: true, session });
     response.cookies.set(AUTH_COOKIE, createSessionToken(session), {
@@ -39,11 +44,12 @@ export async function POST(req: Request) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 3650 * 24 * 60 * 60,
+      maxAge: SESSION_DURATION_SECONDS,
     });
     return response;
   } catch (error) {
     console.error("Login failed:", error);
+    if (error instanceof Error && error.name === "ApiAuthError") return apiErrorResponse(error);
     return NextResponse.json(
       { ok: false, error: "Login is temporarily unavailable. Please try again later." },
       { status: 500 }

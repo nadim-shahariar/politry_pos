@@ -1,3 +1,5 @@
+import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
+import { assertTableAccess } from "@/lib/dataAccess";
 import { NextResponse } from "next/server";
 import { insertRow, listRows } from "@/lib/crud";
 
@@ -18,6 +20,8 @@ export async function GET(
   const filterVal = url.searchParams.get("filterVal");
 
   try {
+    const session = await requireApiSession();
+    assertTableAccess(table, session, false);
     const rows = await listRows(table, {
       search,
       searchOn,
@@ -28,8 +32,7 @@ export async function GET(
     });
     return NextResponse.json({ ok: true, rows });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }
 
@@ -39,11 +42,13 @@ export async function POST(
 ) {
   const { table } = await params;
   try {
+    const session = await requireApiSession();
+    assertSameOrigin(req);
+    assertTableAccess(table, session, true);
     const body = await req.json();
     const row = await insertRow(table, body?.values ?? {});
     return NextResponse.json({ ok: true, row });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }

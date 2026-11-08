@@ -3,6 +3,7 @@
 import MasterDetailScreen from "../MasterDetailScreen";
 import SetupScreen from "../SetupScreen";
 import ChartOfAccountsScreen from "../ChartOfAccountsScreen";
+import SalesReturnNoteScreen from "./SalesReturnNoteScreen";
 import CustomerLedgerScreen from "./CustomerLedgerScreen";
 import { TRANSACTIONS } from "@/lib/screens/transactions";
 import type { SetupScreen as SetupScreenConfig } from "@/lib/screens";
@@ -85,6 +86,7 @@ type Props = {
 };
 
 export default function CustomScreen({ componentKey, onStatus, onOpen, onExit }: Props) {
+  if (componentKey === "salesReturn") return <SalesReturnNoteScreen onStatus={onStatus} />;
   if (TRANSACTIONS[componentKey]) {
     return <MasterDetailScreen config={TRANSACTIONS[componentKey]} onStatus={onStatus} />;
   }

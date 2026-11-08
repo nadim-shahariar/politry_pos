@@ -6,30 +6,52 @@ export type ApiResult<T> =
 
 async function handle<T>(res: Response): Promise<ApiResult<T>> {
   let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    return { ok: false, error: `HTTP ${res.status}` };
+  try { json = await res.json(); }
+  catch { return { ok: false, error: `Invalid server response (HTTP ${res.status}).` }; }
+  if (!json || typeof json !== "object" || !("ok" in json) || typeof json.ok !== "boolean") {
+    return { ok: false, error: "Invalid server response." };
+  }
+  if (res.ok === false || !json.ok) {
+    return { ok: false, error: "error" in json && typeof json.error === "string" ? json.error : `HTTP ${res.status}` };
   }
   return json as ApiResult<T>;
 }
 
-export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<ApiResult<T>> {
-  const res = await fetch(url, { cache: "no-store", signal });
-  return handle<T>(res);
+async function requestJson<T>(url: string, init: RequestInit, timeoutMs: number, timeoutMessage: string): Promise<ApiResult<T>> {
+  const controller = new AbortController();
+  const upstream = init.signal;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abortListener: (() => void) | undefined;
+  const deadline = new Promise<ApiResult<T>>((resolve) => {
+    abortListener = () => { resolve({ ok: false, error: "Request cancelled." }); controller.abort(); };
+    if (upstream?.aborted) abortListener();
+    else upstream?.addEventListener("abort", abortListener, { once: true });
+    timer = setTimeout(() => { resolve({ ok: false, error: timeoutMessage }); controller.abort(); }, timeoutMs);
+  });
+  try {
+    if (controller.signal.aborted) return { ok: false, error: "Request cancelled." };
+    const operation = (async () => handle<T>(await fetch(url, { ...init, signal: controller.signal })))();
+    return await Promise.race([operation, deadline]);
+  } catch {
+    return { ok: false, error: init.method && init.method !== "GET"
+      ? "Connection interrupted. Check whether the record was saved before trying again."
+      : "Unable to reach the server. Check the connection and retry." };
+  } finally {
+    clearTimeout(timer);
+    if (abortListener) upstream?.removeEventListener("abort", abortListener);
+  }
 }
 
-export async function apiSend<T>(
-  url: string,
-  method: "POST" | "PUT" | "DELETE",
-  body?: unknown
-): Promise<ApiResult<T>> {
-  const res = await fetch(url, {
+export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<ApiResult<T>> {
+  return requestJson<T>(url, { cache: "no-store", signal }, 30000, "The request timed out after 30 seconds. Check the connection and retry.");
+}
+
+export async function apiSend<T>(url: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<ApiResult<T>> {
+  return requestJson<T>(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return handle<T>(res);
+  }, 180000, "The save request timed out. Check whether the record was saved before trying again.");
 }
 
 const lookupCache = new Map<string, LookupItem[]>();
@@ -58,27 +80,13 @@ export async function fetchLookup(kind: string, throwOnError = false): Promise<L
   if (!pending) {
     const version = lookupVersions.get(kind) ?? 0;
     pending = (async () => {
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new Error("Options could not be loaded within 15 seconds. Check the database connection and retry."));
-          controller.abort();
-        }, 15000);
-      });
-      try {
-        // Bound both the network request and reading its response body.
-        const res = await Promise.race([
-          apiGet<{ items: LookupItem[] }>(`/api/lookups?kind=${encodeURIComponent(kind)}`, controller.signal),
-          timeout,
-        ]);
-        if (!res.ok) throw new Error(res.error);
-        // An empty result may be temporary; let the user retry instead of caching it.
-        if (res.items.length && (lookupVersions.get(kind) ?? 0) === version) lookupCache.set(kind, res.items);
-        return res.items;
-      } finally {
-        clearTimeout(timer);
-      }
+      const res = await requestJson<{ items: LookupItem[] }>(
+        `/api/lookups?kind=${encodeURIComponent(kind)}`, { cache: "no-store" }, 15000,
+        "Options could not be loaded within 15 seconds. Check the database connection and retry."
+      );
+      if (!res.ok) throw new Error(res.error);
+      if (res.items.length && (lookupVersions.get(kind) ?? 0) === version) lookupCache.set(kind, res.items);
+      return res.items;
     })();
     pendingLookups.set(kind, pending);
   }

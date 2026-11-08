@@ -1,3 +1,5 @@
+import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
+import { assertTableAccess } from "@/lib/dataAccess";
 import { NextResponse } from "next/server";
 import { deleteRow, getRow, updateRow } from "@/lib/crud";
 
@@ -11,12 +13,13 @@ export async function GET(
   const url = new URL(req.url);
   const keysRaw = url.searchParams.get("keys");
   try {
+    const session = await requireApiSession();
+    assertTableAccess(table, session, false);
     const keys = keysRaw ? JSON.parse(keysRaw) : {};
     const row = await getRow(table, keys);
     return NextResponse.json({ ok: true, row });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }
 
@@ -26,12 +29,14 @@ export async function PUT(
 ) {
   const { table } = await params;
   try {
+    const session = await requireApiSession();
+    assertSameOrigin(req);
+    assertTableAccess(table, session, true);
     const body = await req.json();
     const row = await updateRow(table, body?.keys ?? {}, body?.values ?? {});
     return NextResponse.json({ ok: true, row });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }
 
@@ -41,12 +46,14 @@ export async function DELETE(
 ) {
   const { table } = await params;
   try {
+    const session = await requireApiSession();
+    assertSameOrigin(req);
+    assertTableAccess(table, session, true);
     const body = await req.json().catch(() => ({}));
     const keys = body?.keys ?? {};
     const affected = await deleteRow(table, keys);
     return NextResponse.json({ ok: true, affected });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }

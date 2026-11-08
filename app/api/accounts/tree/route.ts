@@ -1,3 +1,4 @@
+import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 
@@ -24,6 +25,7 @@ export type AccountHead = {
 
 export async function GET() {
   try {
+    await requireApiSession();
     const types = await query<AccountType>(
       `SELECT Acc_Type_ID, Type_Name, Acc_Natuer FROM Acc_Type ORDER BY Acc_Type_ID`
     );
@@ -34,7 +36,6 @@ export async function GET() {
     );
     return NextResponse.json({ ok: true, types, heads });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return apiErrorResponse(error, 500);
   }
 }

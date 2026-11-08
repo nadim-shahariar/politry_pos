@@ -74,24 +74,26 @@ export default function ChildWindow({
   const style: React.CSSProperties = win.maximized
     ? { left: 0, top: 0, right: 0, bottom: 0, zIndex: win.z, position: "absolute" }
     : {
-        left: win.x,
-        top: win.y,
+        left: `clamp(0px, ${win.x}px, calc(100% - min(${win.w}px, 100%)))`,
+        top: `clamp(0px, ${win.y}px, calc(100% - min(${win.h}px, 100%)))`,
         width: win.w,
         height: win.h,
+        maxWidth: "100%",
+        maxHeight: "100%",
         zIndex: win.z,
         position: "absolute",
       };
 
   return (
     <div
-      className="win-window flex flex-col"
+      className="child-window win-window flex min-h-0 min-w-0 flex-col"
       style={style}
       onMouseDown={() => {
         if (!active) onFocus(win.id);
       }}
     >
       <div
-        className={`win-titlebar flex h-[26px] select-none items-center justify-between px-2 ${
+        className={`win-titlebar flex h-[26px] shrink-0 select-none items-center justify-between px-2 ${
           active ? "" : "inactive"
         }`}
         onMouseDown={onMouseDown}
@@ -105,9 +107,9 @@ export default function ChildWindow({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-[#eef4fa]">{children}</div>
+      <div className="child-window-content min-h-0 flex-1 overflow-hidden bg-[#eef4fa]">{children}</div>
 
-      <div className="statusbar flex h-[20px] items-center px-2 text-[11px]" style={{ color: "#3a5064" }}>
+      <div className="statusbar flex h-[20px] shrink-0 items-center px-2 text-[11px]" style={{ color: "#3a5064" }}>
         {statusText ?? "Ready"}
       </div>
     </div>

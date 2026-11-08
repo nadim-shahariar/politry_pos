@@ -11,7 +11,7 @@ function load(file, dependencies) {
 }
 const { validateSalesInvoiceBatch, groupInvoiceLines } = load('lib/salesInvoiceBatch.ts', {});
 const line = { customerId: 151001, storeId: 1, itemId: 5120025, qty: 10, price: 200 };
-const input = { date: '2026-11-08', employeeId: 1, lines: [line, { ...line, customerId: 151002, qty: 20, price: 210 }, { ...line, qty: 5, price: 220 }] };
+const input = { date: '2026-11-08', employeeId: 1, lines: [line, { ...line, customerId: 151002, qty: 20, price: 210, discount: 50 }, { ...line, qty: 5, price: 220 }] };
 const validated = validateSalesInvoiceBatch(input);
 assert.equal(validated.lines.length, 3);
 assert.equal(groupInvoiceLines(validated.lines).size, 2);
@@ -22,6 +22,7 @@ for (const invalid of [
   { ...input, lines: [{ ...line, price: '' }] },
   { ...input, lines: [{ ...line, qty: -1 }] },
   { ...input, lines: [{ ...line, qty: true }] },
+  { ...input, lines: [{ ...line, discount: 2001 }] },
   { ...input, lines: [{ ...line, storeId: '1; DROP TABLE Sales_Invoice' }] },
   { ...input, lines: [{ ...line, customerId: '' }] },
   { ...input, lines: Array(501).fill(line) },
@@ -54,6 +55,11 @@ async function runCase({ failDetail = false, authenticated = true, numbers = { s
   const headerCols = ['S_Inv_ID', 'S_Inv_No_Manual', 'S_Inv_date', 'Acc_Cus_ID', 'Acc_Emp_ID', 'G_Total'];
   const detailCols = ['S_Inv_ID', 'Sr_No', 'Godown_ID', 'Acc_Item_Sales_ID', 'Qty', 'Sales_Price', 'Cost_Price'];
   const { POST } = load('app/api/sales-invoices/batch/route.ts', {
+    '@/lib/apiAuth': {
+      requireApiSession: async () => { if (!authenticated) throw Object.assign(new Error('Please log in again.'), { status: 401 }); },
+      assertSameOrigin: () => {},
+      apiErrorResponse: (error, fallback = 400) => ({ body: { ok: false, error: error.message }, status: error.status ?? fallback }),
+    },
     'next/headers': { cookies: async () => ({ get: () => ({ value: 'test' }) }) },
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
     'mssql': { Transaction, Request: SqlRequest, ISOLATION_LEVEL: { SERIALIZABLE: 'SERIALIZABLE' } },
@@ -76,7 +82,7 @@ async function runCase({ failDetail = false, authenticated = true, numbers = { s
   assert.equal(success.response.body.invoices[0].invoiceId, 'SI26-11-0006');
   assert.equal(success.response.body.invoices[1].invoiceId, 'SI26-11-0007');
   assert.equal(success.response.body.invoices[0].total, 3100);
-  assert.equal(success.response.body.invoices[1].total, 4200);
+  assert.equal(success.response.body.invoices[1].total, 4150);
   assert.ok(success.calls[0].text.includes('TABLOCKX, HOLDLOCK'));
   assert.ok(!success.calls[0].text.includes('TRY_CONVERT'), 'Number query must parse at database compatibility level 100.');
   const details = success.calls.filter((c) => c.text.startsWith('INSERT INTO [Sales_Invoice_detail]'));

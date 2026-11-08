@@ -357,43 +357,54 @@ table.grid {
   margin: 12mm;
 }
 
+/* The print utility mounts exactly one selected report directly under body. */
+#accinv-print-root {
+  display: none;
+}
+
 @media print {
-  body {
+  html:has(body[data-printing-report="true"]) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body[data-printing-report="true"] {
     background: #fff !important;
     height: auto !important;
     overflow: visible !important;
   }
 
-  .print-hide {
+  body[data-printing-report="true"] > :not(#accinv-print-root) {
     display: none !important;
   }
 
-  body * {
-    visibility: hidden;
-  }
-
-  .print-area,
-  .print-area * {
-    visibility: visible;
-  }
-
-  .print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
-    right: 0;
+  body[data-printing-report="true"] #accinv-print-root {
+    display: block !important;
     width: 100%;
+    color: #111;
+    background: #fff;
+  }
+
+  #accinv-print-root .print-hide {
+    display: none !important;
+  }
+
+  #accinv-print-root .print-area {
+    position: static !important;
+    width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
     box-sizing: border-box;
     padding: 0 !important;
     background: #fff;
     font-size: 12px;
   }
 
-  .print-area table {
+  #accinv-print-root table {
     page-break-inside: auto;
   }
 
-  .print-area tr {
+  #accinv-print-root tr {
     page-break-inside: avoid;
   }
 }
@@ -488,4 +499,198 @@ table.grid {
 
 .customer-invoice-lines.fit-detail-grid table.grid {
   min-width: 1040px;
+}
+
+/* Small transaction windows use one scroll area and full-width form controls. */
+@container transaction (max-width: 1199px) {
+  .transaction-layout {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    overflow-x: hidden;
+  }
+
+  .transaction-actions,
+  .transaction-editor,
+  .transaction-records {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .transaction-records {
+    min-height: 240px;
+  }
+
+  .transaction-editor > fieldset,
+  .transaction-editor > div {
+    flex-shrink: 0;
+  }
+}
+
+/* A line becomes a labelled card when its editor cannot fit a usable table. */
+@container transaction-editor (max-width: 639px) {
+  .transaction-lines {
+    height: auto;
+    max-height: none;
+    min-height: 100px;
+    overflow: visible;
+  }
+
+  .transaction-editor .transaction-lines table.grid.transaction-line-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    table-layout: auto !important;
+    background: transparent;
+  }
+
+  .transaction-line-table thead {
+    display: none;
+  }
+
+  .transaction-line-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .transaction-line-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--grid-border);
+    border-radius: 5px;
+    background: #fff;
+  }
+
+  .transaction-line-table tbody tr.selected {
+    border-color: #4a90d9;
+    background: #f1f8ff;
+  }
+
+  .transaction-line-table tbody td {
+    display: block;
+    padding: 0;
+    min-width: 0;
+    border: none;
+    white-space: normal;
+    overflow: visible;
+    text-align: left !important;
+  }
+
+  .transaction-line-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: #24435f;
+    font-weight: 600;
+  }
+
+  .transaction-line-table td[data-field="Acc_Cus_ID"],
+  .transaction-line-table td[data-field="Acc_Cr_ID"],
+  .transaction-line-table td[data-field="Acc_Dr_ID"],
+  .transaction-line-table td[data-field="Acc_Head_ID"],
+  .transaction-line-table td[data-field="Descs"],
+  .transaction-line-table td[data-field="Particulars"],
+  .transaction-line-table td[colspan],
+  .transaction-line-table .transaction-line-total {
+    grid-column: 1 / -1;
+  }
+
+  .transaction-line-table .inp,
+  .transaction-line-table .sel {
+    width: 100%;
+    min-width: 0 !important;
+    min-height: 36px;
+  }
+
+  .transaction-totals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .transaction-totals > div,
+  .transaction-totals .inp {
+    width: 100% !important;
+    min-width: 0;
+  }
+}
+
+@container transaction (max-width: 479px) {
+  .transaction-layout { padding: 8px; }
+  .transaction-actions { position: sticky; top: -8px; z-index: 5; padding: 6px 0; background: #eef4fa; }
+  .transaction-actions .btn { flex: 1 1 auto; min-height: 36px; }
+  .transaction-editor .inp,
+  .transaction-editor .sel,
+  .transaction-editor .txt { min-height: 36px; }
+}
+
+/* Child documents fill the available workspace on phones, even after resizing. */
+@media screen and (max-width: 767px) {
+  .child-window {
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .win-menubar { flex-wrap: wrap; }
+}
+
+@media screen and (max-width: 767px) {
+  .child-window-content { overflow: auto; }
+  .child-window-content > .master-detail { height: auto; min-height: 100%; }
+  .child-window-content .transaction-layout { flex: none; overflow: visible; }
+}
+
+/* Native dropdowns keep their full width inside transaction cells. */
+.lookup-select > .sel {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  box-sizing: border-box;
+}
+
+.transaction-line-table tbody td {
+  vertical-align: top;
+}
+
+/* A real table allows long ledgers to paginate and repeats column headings. */
+.customer-ledger { color: #000; font-weight: 400; font-family: Arial, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif; line-height: 1.25; box-sizing: border-box; max-width: 148mm; margin: 0 auto; padding: 6mm; }
+.ledger-heading { position: relative; font-weight: 800; }
+.ledger-print-date { position: absolute; top: 5px; right: 0; white-space: nowrap; font-size: 9px; font-weight: 400; color: #000; }
+.customer-ledger-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10.5px; }
+.customer-ledger-table th, .customer-ledger-table td { border-left: 1px solid #000; border-right: 1px solid #000; }
+.customer-ledger-table th { border-top: 1px solid #000; border-bottom: 1px solid #000; }
+.customer-ledger-table tbody { border-bottom: 1px solid #000; }
+.customer-ledger-table tbody tr + tr:not(.ledger-closing) > td { border-top: 1px dashed #000; }
+.customer-ledger-table .ledger-closing { border-top: 1px solid #000; }
+@page customer-ledger {
+  size: A5 portrait;
+  margin: 6mm;
+}
+@media print {
+  #accinv-print-root .customer-ledger { page: customer-ledger; overflow: visible !important; max-height: none !important; color: #000 !important; font-weight: 400; }
+  #accinv-print-root .customer-ledger-table thead { display: table-header-group; }
+  #accinv-print-root .customer-ledger-table tr { break-inside: avoid; page-break-inside: avoid; }
+}
+
+@media screen {
+  .ledger-slips > .customer-ledger + .customer-ledger { margin-top: 16px; border-top: 1px dashed #777 !important; }
+}
+@media print {
+  #accinv-print-root .ledger-slips { page: customer-ledger; }
+  /* Keep short slips together; slips taller than a page can still paginate. */
+  #accinv-print-root .ledger-slips > .customer-ledger { break-inside: avoid; page-break-inside: avoid; }
+  #accinv-print-root .ledger-slips > .customer-ledger + .customer-ledger {
+    margin-top: 6mm;
+    border-top: 1px dashed #000 !important;
+    padding-top: 4mm !important;
+  }
 }

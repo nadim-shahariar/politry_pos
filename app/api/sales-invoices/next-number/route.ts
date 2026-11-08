@@ -1,3 +1,4 @@
+import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
 import { NextResponse } from "next/server";
 import { queryOne } from "@/lib/db";
 
@@ -17,6 +18,7 @@ export async function GET(req: Request) {
   const prefix = `SI${String(year).slice(-2)}-${String(month).padStart(2, "0")}-`;
 
   try {
+    await requireApiSession();
     const row = await queryOne<NextNumberRow>(
       `SELECT
          ISNULL(MAX(CASE
@@ -41,7 +43,6 @@ export async function GET(req: Request) {
       manualNo: String(manual),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return apiErrorResponse(error, 500);
   }
 }

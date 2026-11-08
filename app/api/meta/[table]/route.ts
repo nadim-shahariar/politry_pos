@@ -1,3 +1,5 @@
+import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
+import { assertTableAccess } from "@/lib/dataAccess";
 import { NextResponse } from "next/server";
 import { getTableMeta } from "@/lib/meta";
 
@@ -9,10 +11,11 @@ export async function GET(
 ) {
   const { table } = await params;
   try {
+    const session = await requireApiSession();
+    assertTableAccess(table, session, false);
     const meta = await getTableMeta(table);
     return NextResponse.json({ ok: true, meta });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 404 });
+    return apiErrorResponse(error, 404);
   }
 }

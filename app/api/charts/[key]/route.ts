@@ -1,3 +1,4 @@
+import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { CHARTS } from "@/lib/charts";
@@ -14,6 +15,7 @@ export async function GET(
     return NextResponse.json({ ok: false, error: `Unknown chart: ${key}` }, { status: 404 });
   }
   try {
+    await requireApiSession();
     const rows = await query(def.sql);
     return NextResponse.json({
       ok: true,
@@ -24,7 +26,6 @@ export async function GET(
       rows,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(error, 400);
   }
 }

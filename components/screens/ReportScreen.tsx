@@ -39,6 +39,8 @@ export default function ReportScreen({ config, onStatus }: Props) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [text, setText] = useState("");
+  const requestVersion = useRef(0);
+  const pendingRequest = useRef<AbortController | null>(null);
 
   const onStatusRef = useRef(onStatus);
   useEffect(() => {
@@ -46,30 +48,49 @@ export default function ReportScreen({ config, onStatus }: Props) {
   }, [onStatus]);
 
   const load = useCallback(async () => {
+    const version = ++requestVersion.current;
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
     setLoading(true);
     setError(null);
-    const qs = new URLSearchParams();
-    if (from) qs.set("from", from);
-    if (to) qs.set("to", to);
-    for (const filter of config.filters ?? []) {
-      if (filter === "date") continue;
-      if (text) qs.set(filter, text);
-    }
-    const res = await apiGet<{ title: string; rows: Record<string, unknown>[] }>(
-      `/api/reports/${encodeURIComponent(config.reportKey)}?${qs.toString()}`
-    );
-    if (res.ok) {
-      setRows(res.rows);
-      onStatusRef.current?.(`${res.rows.length} row(s)`);
-    } else {
-      setError(res.error);
+    try {
+      const qs = new URLSearchParams();
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      for (const filter of config.filters ?? []) {
+        if (filter === "date") continue;
+        if (text) qs.set(filter, text);
+      }
+      const res = await apiGet<{ title: string; rows: Record<string, unknown>[] }>(
+        `/api/reports/${encodeURIComponent(config.reportKey)}?${qs.toString()}`,
+        controller.signal
+      );
+      if (version !== requestVersion.current) return;
+      if (res.ok) {
+        setRows(res.rows);
+        onStatusRef.current?.(`${res.rows.length} row(s)`);
+      } else {
+        setRows([]);
+        setError(res.error);
+        onStatusRef.current?.("Report failed");
+      }
+    } catch (error) {
+      if (version !== requestVersion.current) return;
+      setRows([]);
+      setError(error instanceof Error ? error.message : "Unable to load report.");
       onStatusRef.current?.("Report failed");
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
     }
-    setLoading(false);
   }, [config, from, to, text]);
 
   useEffect(() => {
-    load();
+    void load();
+    return () => {
+      requestVersion.current++;
+      pendingRequest.current?.abort();
+    };
   }, [load]);
 
   const columns = useMemo(() => deriveColumns(rows), [rows]);

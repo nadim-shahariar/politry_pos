@@ -1,13 +1,9 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
+import { parseLedgerCriteria, type LedgerCriteria } from "@/lib/ledgerCriteria";
 
 export const dynamic = "force-dynamic";
-
-function dateOrNull(value: string | null): Date | null {
-  if (!value || !value.trim()) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
 
 function natureName(n: number | null | undefined): string {
   switch (Number(n)) {
@@ -25,18 +21,15 @@ function natureName(n: number | null | undefined): string {
 }
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const accountParam = url.searchParams.get("account");
-  const account = accountParam ? Number(accountParam) : null;
-  const from = dateOrNull(url.searchParams.get("from"));
-  const to = dateOrNull(url.searchParams.get("to"));
-  const item = url.searchParams.get("item");
-
-  if (account !== null && (!Number.isFinite(account) || account <= 0)) {
-    return NextResponse.json({ ok: false, error: "Invalid account." }, { status: 400 });
-  }
-
   try {
+    await requireApiSession();
+    let criteria: LedgerCriteria;
+    try {
+      criteria = parseLedgerCriteria(new URL(req.url).searchParams);
+    } catch (error) {
+      return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Invalid report criteria." }, { status: 400 });
+    }
+    const { account, item, from, toExclusive } = criteria;
     const headRows = account === null ? [] : await query<{
       Acc_Head_ID: number;
       Acc_Type_ID: number | null;
@@ -80,13 +73,14 @@ export async function GET(req: Request) {
     );
     const customerLine = [cust[0]?.Address, cust[0]?.Dist].filter(Boolean).join(" , ") || "";
 
-    const opening = await query<{ bal: number }>(
+    const opening = from ? await query<{ bal: number }>(
       `SELECT ISNULL(SUM(ISNULL(DR,0) - ISNULL(CR,0)), 0) AS bal
        FROM Ledger
        WHERE (@account IS NULL OR Acc_Head_ID = @account)
-         AND (@from IS NULL OR Voucher_Date < @from)`,
-      { account, from }
-    );
+         AND Voucher_Date < @from
+         AND (@item IS NULL OR Acc_Item_Sales_ID = @item)`,
+      { account, from, item }
+    ) : [];
 
     const rows = await query<{
       Ledger_ID: number;
@@ -112,10 +106,10 @@ export async function GET(req: Request) {
                     WHERE D.BD_Voucher_ID = L.Voucher_ID AND D.Acc_Dr_ID = L.Acc_Head_ID) DB
        WHERE (@account IS NULL OR L.Acc_Head_ID = @account)
          AND (@from IS NULL OR L.Voucher_Date >= @from)
-         AND (@to IS NULL OR L.Voucher_Date <= @to)
+         AND (@toExclusive IS NULL OR L.Voucher_Date < @toExclusive)
          AND (@item IS NULL OR L.Acc_Item_Sales_ID = @item)
        ORDER BY L.Voucher_Date, L.Ledger_ID`,
-      { account, from, to, item: item ? Number(item) : null }
+      { account, from, toExclusive, item }
     );
 
     return NextResponse.json({
@@ -126,7 +120,6 @@ export async function GET(req: Request) {
       rows,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return apiErrorResponse(error, 500);
   }
 }

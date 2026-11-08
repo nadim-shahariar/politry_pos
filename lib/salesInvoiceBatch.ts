@@ -54,6 +54,7 @@ export function validateSalesInvoiceBatch(input: unknown): SalesInvoiceBatch {
       particulars: String(row.particulars ?? ""),
     };
     if (!Number.isFinite(line.qty * line.price)) throw new Error(`Total ${label} is too large.`);
+    if (discount > line.qty * line.price) throw new Error(`Discount ${label} cannot exceed the line amount.`);
     return line;
   });
   return {
