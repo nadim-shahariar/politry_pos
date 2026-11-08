@@ -84,6 +84,7 @@ function runNpm(npm, args, env) {
   });
 }
 function openBrowser() {
+  if (process.argv.includes('--no-browser')) return;
   let executable, args;
   if (process.platform === 'win32') {
     const folders = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);

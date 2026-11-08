@@ -45,3 +45,15 @@ The Windows launcher binds the production server to `127.0.0.1` and enables loca
 `Start-Software.bat` remains the local-only HTTP option. Both launchers use port 3000, so stop one before starting the other. LAN mode keeps production HTTPS login and Secure cookies; it does not enable plain HTTP login for remote clients.
 
 References: [Next.js custom server](https://nextjs.org/docs/pages/guides/custom-server), [Microsoft certificate creation](https://learn.microsoft.com/en-us/powershell/module/pki/new-selfsignedcertificate).
+
+## Automatic LAN startup (no daily BAT file)
+
+On the Windows PC, close existing software server consoles. Open PowerShell in `D:\politry_pos` as the Windows user who will use the app and run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1
+```
+
+Approve the firewall administrator prompt if shown. Setup creates the **MMali Poultry LAN** scheduled task for the current user's sign-in, starts it now, and runs in the background without opening a browser. This requires that Windows user to sign in; it is not a boot-time service before login. The PC must remain awake. Re-import the public HTTPS certificate on the Mac if it changes. The existing HTTPS LAN address remains the same.
+
+For errors, inspect `.client-runtime/background.log`, `.client-runtime/background-error.log` and Task Scheduler. After pulling updates, stop the task's running application before starting it again; use Task Scheduler's process tree controls rather than starting a second server. To disable future automatic launches, disable **MMali Poultry LAN** in Task Scheduler.
