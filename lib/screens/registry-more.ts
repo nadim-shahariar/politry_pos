@@ -52,6 +52,7 @@ custom(58, "paymentReceiveCash", "Payment Receive Cash");
 custom(59, "paymentReceiveBank", "Payment Receive Bank");
 report(61, "customerList", "Customer List");
 custom(130, "customerLedger", "Report Criteria Screen", 720, 460);
+custom(131, "salesSummary", "Sales & Due Summary", 1180, 720);
 report(62, "salesItemList", "Sales Items List");
 report(63, "salesTransaction", "Sales Transaction", ["date", "customer"]);
 report(64, "salesInvoiceRpt", "Sales Invoice", ["date", "customer"]);

@@ -392,7 +392,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
       s("Voucher_Date", "Date", { type: "date" }),
       s("Acc_Cr_ID", "Credit A/C", { type: "select", lookup: "accHead", span: 2 }),
       s("Acc_Emp_ID", "Employee", { type: "select", lookup: "employee" }),
-      s("Amount", "Amount", { type: "money" }),
+      s("Amount", "Amount", { type: "money", readOnly: true }),
       s("ChkPass_Date", "Cheque Pass Date", { type: "date" }),
       s("Posted", "Posted", { type: "checkbox" }),
       s("Particulars", "Narration", { type: "textarea", span: 3 }),

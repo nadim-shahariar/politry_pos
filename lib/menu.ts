@@ -126,6 +126,7 @@ export const MENU: MenuNode[] = [
         caption: "Reports",
         children: [
           { id: 130, caption: "Customer Ledger" },
+          { id: 131, caption: "Sales & Due Summary" },
           { id: 61, caption: "Customer List" },
           { id: 62, caption: "Sales Items List" },
           { id: 63, caption: "Sales Transection" },

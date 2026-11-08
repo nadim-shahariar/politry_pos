@@ -694,3 +694,10 @@ table.grid {
     padding-top: 4mm !important;
   }
 }
+
+@page sales-summary { size: A4 landscape; margin: 10mm; }
+@media print {
+  #accinv-print-root .sales-summary { page: sales-summary; }
+  #accinv-print-root .sales-summary .overflow-x-auto { overflow: visible !important; }
+  #accinv-print-root .sales-summary thead { display: table-header-group; }
+}

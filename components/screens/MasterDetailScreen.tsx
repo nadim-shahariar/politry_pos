@@ -400,7 +400,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           ? Object.fromEntries((lookups[f.lookup] ?? []).map((i) => [String(i.value), i.label]))
           : undefined,
       })),
-    { key: "G_Total", label: "Total", format: "money", align: "right", width: 110 },
+    { key: config.headerFields.find((field) => ["G_Total", "J_Total", "Amount"].includes(field.col))?.col ?? "G_Total", label: "Total", format: "money", align: "right", width: 110 },
   ];
 
   const classic = config.headerLayout === "classic";
@@ -415,7 +415,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       <FormField
         key={f.col}
         field={f}
-        value={values[f.col]}
+        value={f.col === "Amount" && f.readOnly && config.amount?.total === "Amount" ? grandTotal : values[f.col]}
         onChange={(v) => {
           setValues((p) => ({ ...p, [f.col]: v }));
           if (config.autoInvoiceNumber && f.col === "Acc_Cus_ID") {

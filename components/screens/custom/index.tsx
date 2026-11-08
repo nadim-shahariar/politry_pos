@@ -3,6 +3,7 @@
 import MasterDetailScreen from "../MasterDetailScreen";
 import SetupScreen from "../SetupScreen";
 import ChartOfAccountsScreen from "../ChartOfAccountsScreen";
+import SalesSummaryScreen from "./SalesSummaryScreen";
 import SalesReturnNoteScreen from "./SalesReturnNoteScreen";
 import CustomerLedgerScreen from "./CustomerLedgerScreen";
 import { TRANSACTIONS } from "@/lib/screens/transactions";
@@ -94,6 +95,8 @@ export default function CustomScreen({ componentKey, onStatus, onOpen, onExit }:
   switch (componentKey) {
     case "chartOfAccounts":
       return <ChartOfAccountsScreen onStatus={onStatus} />;
+    case "salesSummary":
+      return <SalesSummaryScreen onStatus={onStatus} />;
     case "customerLedger":
       return <CustomerLedgerScreen onStatus={onStatus} />;
     case "about":
