@@ -33,3 +33,15 @@ The launcher installs dependencies on the first run or when packages/Node change
 After pulling an update, close the existing server console and launch again. The launcher does not pull Git changes or change the database schema. If another app or `npm run dev` occupies port 3000, close it first. A second click reuses an already running production app. The first launch needs internet access for npm dependencies.
 
 The Windows launcher binds the production server to `127.0.0.1` and enables local-only HTTP login for `http://localhost:3000`. Hosted/LAN production deployments still require HTTPS. After updating the launcher, close the old server console before reopening the BAT file.
+
+## Office LAN access from a Mac
+
+1. On the Windows server, close the old software server console and run `git pull origin main`.
+2. Double-click **Start-LAN.bat** in the project folder. It shares the production build cache with the local launcher, creates a per-PC HTTPS certificate, and requests Windows administrator approval for a firewall rule. The rule allows TCP 3000 only on Private networks from the local subnet. Set the trusted office network to **Private** in Windows Settings if necessary.
+3. The launcher prints the HTTPS address, for example **https://192.168.1.12:3000**. HTTP on that port is no longer supported in LAN mode. Other clients must be on the same reachable office network; guest Wi-Fi/client isolation can prevent access.
+4. Copy only `MMali-LAN.cer` from the Windows project folder to the Mac through a trusted channel. In **Keychain Access**, import it into the login keychain, open the certificate, expand **Trust**, set **When using this certificate** to **Always Trust**, and authenticate. Reopen Chrome and use the printed HTTPS address. Import/trust the same public certificate on the Windows browser as well if using that browser. Do not share `.client-runtime/lan/server.pfx` or its password file.
+5. A changed IP address or expiring certificate causes regeneration; re-import the new public certificate on each client. Reserve the Windows PC's LAN address in the router for stability. Keep the server console open.
+
+`Start-Software.bat` remains the local-only HTTP option. Both launchers use port 3000, so stop one before starting the other. LAN mode keeps production HTTPS login and Secure cookies; it does not enable plain HTTP login for remote clients.
+
+References: [Next.js custom server](https://nextjs.org/docs/pages/guides/custom-server), [Microsoft certificate creation](https://learn.microsoft.com/en-us/powershell/module/pki/new-selfsignedcertificate).

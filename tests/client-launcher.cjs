@@ -3,8 +3,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { fingerprint, isReady, acquireLock, resolveNpm } = require('../scripts/start-client.cjs');
+const { fingerprint, isReady, acquireLock, resolveNpm, lanAddress } = require('../scripts/start-client.cjs');
 (async () => {
+  assert.equal(lanAddress({ethernet:[{family:'IPv4',internal:false,address:'192.168.1.12'}]}),'192.168.1.12');
+  assert.equal(lanAddress({loopback:[{family:'IPv4',internal:true,address:'127.0.0.1'}]}),undefined);
+  assert.equal(lanAddress({ethernet:[{family:'IPv4',internal:false,address:'10.0.0.5'}]}),'10.0.0.5');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'poultry-launcher-'));
   const server = http.createServer((request, response) => {
     response.setHeader('content-type','application/json');

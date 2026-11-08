@@ -3,11 +3,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const https = require('node:https');
+const os = require('node:os');
 const net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
-const URL = 'http://localhost:3000';
-const STATUS = 'http://127.0.0.1:3000/api/client-status';
+const LAN = process.argv.includes('--lan');
+function lanAddress(interfaces = os.networkInterfaces()) {
+  const addresses = Object.values(interfaces).flat().filter((entry) => entry && entry.family === 'IPv4' && !entry.internal).map((entry) => entry.address);
+  return addresses.find((ip) => ip === '192.168.1.12') || addresses.find((ip) => /^192\.168\./.test(ip)) || addresses.find((ip) => /^10\./.test(ip)) || addresses.find((ip) => /^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip));
+}
+const ADDRESS = LAN ? lanAddress() : 'localhost';
+const URL = `${LAN ? 'https' : 'http'}://${ADDRESS || 'localhost'}:3000`;
+const STATUS = `${LAN ? 'https' : 'http'}://127.0.0.1:3000/api/client-status`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function fingerprint(root, names, runtime = `${process.version}|${process.platform}|${process.arch}`) {
@@ -38,9 +46,14 @@ function resolveNpm() {
   if (!found) throw new Error('npm was not found. Install the full Node.js LTS package, including npm.');
   return found;
 }
-function isReady(statusURL = STATUS) {
+function isReady(statusURL = STATUS, certificateFile = path.join(ROOT, 'MMali-LAN.cer')) {
   return new Promise((resolve) => {
-    const request = http.get(statusURL, (response) => {
+    const secureProbe = statusURL.startsWith('https:');
+    // The readiness probe trusts only this launcher's pinned local certificate.
+    const certFile = certificateFile;
+    if (secureProbe && !fs.existsSync(certFile)) { resolve(false); return; }
+    const options = secureProbe ? { ca: new crypto.X509Certificate(fs.readFileSync(certFile)).toString(), rejectUnauthorized: true } : {};
+    const request = (secureProbe ? https : http).get(statusURL, options, (response) => {
       let body = '';
       response.on('data', (chunk) => {
         body += chunk;
@@ -48,7 +61,7 @@ function isReady(statusURL = STATUS) {
       });
       response.on('error', () => resolve(false));
       response.on('end', () => {
-        try { const status = JSON.parse(body); resolve(response.statusCode === 200 && status.app === 'mmali-poultry' && status.ready === true && status.mode === 'production' && status.localClient === true); }
+        try { const status = JSON.parse(body); resolve(response.statusCode === 200 && status.app === 'mmali-poultry' && status.ready === true && status.mode === 'production' && (secureProbe ? status.lanClient === true : status.localClient === true)); }
         catch { resolve(false); }
       });
     });
@@ -103,6 +116,8 @@ async function acquireLock(file) {
 }
 async function main() {
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Install Node.js LTS version 20 or newer.');
+  if (LAN && process.platform !== 'win32') throw new Error('Start-LAN.bat must run on the Windows server PC. Open the HTTPS address from your Mac.');
+  if (LAN && !ADDRESS) throw new Error('No private LAN IPv4 address was found. Connect the Windows PC to the office network.');
   if (await isReady()) { console.log('Software is already running. Opening browser. Close its original server window before applying updates.'); openBrowser(); return; }
   if (!fs.existsSync(path.join(ROOT, '.env.local'))) throw new Error('Missing .env.local. Configure the database connection and AUTH_SECRET first. Do not share this file.');
   const runtime = path.join(ROOT, '.client-runtime'); fs.mkdirSync(runtime, { recursive: true });
@@ -114,6 +129,13 @@ async function main() {
   }
   try {
     if (!await portFree()) throw new Error('Port 3000 is occupied by another program or a development server. Close that program, then reopen this launcher.');
+    if (LAN) {
+      await new Promise((resolve, reject) => {
+        const setup = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'scripts/setup-lan.ps1'), '-Address', ADDRESS], { cwd: ROOT, stdio: 'inherit' });
+        setup.on('error', reject);
+        setup.on('exit', (code) => code === 0 ? resolve() : reject(new Error('LAN certificate/firewall setup failed. Check the messages above.')));
+      });
+    }
     const npm = resolveNpm();
     const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1' };
     const stateFile = path.join(runtime, 'state.json'); let state = readState(stateFile);
@@ -133,7 +155,7 @@ async function main() {
     }
     console.log(`Starting software at ${URL}`);
     console.log('Keep this window open while using the software. Press Ctrl+C to stop.');
-    const server = spawn(process.execPath, [npm, 'start', '--', '--hostname', '127.0.0.1'], { cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_ENV: 'production', LOCAL_CLIENT_MODE: '1' } });
+    const server = spawn(process.execPath, LAN ? [path.join(ROOT, 'scripts/lan-server.cjs')] : [npm, 'start', '--', '--hostname', '127.0.0.1'], { cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_ENV: 'production', LOCAL_CLIENT_MODE: LAN ? '0' : '1', LAN_CLIENT_MODE: LAN ? '1' : '0' } });
     let finished = false;
     const completion = new Promise((resolve) => {
       server.on('error', (error) => { finished = true; resolve({ error }); });
@@ -151,4 +173,4 @@ async function main() {
   } finally { release(); }
 }
 if (require.main === module) main().catch((error) => { console.error(`\nERROR: ${error.message}`); process.exitCode = 1; });
-module.exports = { fingerprint, isReady, resolveNpm, acquireLock };
+module.exports = { fingerprint, isReady, resolveNpm, acquireLock, lanAddress };

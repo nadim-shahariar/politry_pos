@@ -21,3 +21,6 @@ next-env.d.ts
 
 # Standalone backup launcher contains local SQL credentials
 /Backup-Lastone.bat
+
+# Per-PC LAN TLS certificate (private key stays in .client-runtime)
+/MMali-LAN.cer
