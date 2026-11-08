@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { AUTH_COOKIE, createSessionToken, SESSION_DURATION_SECONDS, type AuthSession } from "@/lib/auth";
 import { assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
+import { loginTransport } from "@/lib/authTransport";
 import { queryOne } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    if (process.env.NODE_ENV === "production" && req.headers.get("origin")?.startsWith("http://")) {
+    const transport = loginTransport(req);
+    if (!transport.allowed) {
       return NextResponse.json({ ok: false, error: "Production login requires HTTPS. Open the secure application address." }, { status: 400 });
     }
     const body = await req.json().catch(() => ({}));
@@ -42,7 +44,7 @@ export async function POST(req: Request) {
     response.cookies.set(AUTH_COOKIE, createSessionToken(session), {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: transport.secureCookie,
       path: "/",
       maxAge: SESSION_DURATION_SECONDS,
     });

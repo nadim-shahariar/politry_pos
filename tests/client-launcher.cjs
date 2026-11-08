@@ -8,7 +8,7 @@ const { fingerprint, isReady, acquireLock, resolveNpm } = require('../scripts/st
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'poultry-launcher-'));
   const server = http.createServer((request, response) => {
     response.setHeader('content-type','application/json');
-    response.end(JSON.stringify(request.url === '/valid' ? {app:'mmali-poultry',ready:true,mode:'production'} : request.url === '/dev' ? {app:'mmali-poultry',ready:true,mode:'development'} : {ready:true}));
+    response.end(JSON.stringify(request.url === '/valid' ? {app:'mmali-poultry',ready:true,mode:'production',localClient:true} : request.url === '/dev' ? {app:'mmali-poultry',ready:true,mode:'development'} : {ready:true}));
   });
   try {
     fs.writeFileSync(path.join(dir,'package.json'), '{}');

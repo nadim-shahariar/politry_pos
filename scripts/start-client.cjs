@@ -48,7 +48,7 @@ function isReady(statusURL = STATUS) {
       });
       response.on('error', () => resolve(false));
       response.on('end', () => {
-        try { const status = JSON.parse(body); resolve(response.statusCode === 200 && status.app === 'mmali-poultry' && status.ready === true && status.mode === 'production'); }
+        try { const status = JSON.parse(body); resolve(response.statusCode === 200 && status.app === 'mmali-poultry' && status.ready === true && status.mode === 'production' && status.localClient === true); }
         catch { resolve(false); }
       });
     });
@@ -133,7 +133,7 @@ async function main() {
     }
     console.log(`Starting software at ${URL}`);
     console.log('Keep this window open while using the software. Press Ctrl+C to stop.');
-    const server = spawn(process.execPath, [npm, 'start'], { cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_ENV: 'production' } });
+    const server = spawn(process.execPath, [npm, 'start', '--', '--hostname', '127.0.0.1'], { cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_ENV: 'production', LOCAL_CLIENT_MODE: '1' } });
     let finished = false;
     const completion = new Promise((resolve) => {
       server.on('error', (error) => { finished = true; resolve({ error }); });

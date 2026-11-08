@@ -31,3 +31,5 @@ Keep `Start-Software.bat` in the project folder beside `package.json` and the `s
 The launcher installs dependencies on the first run or when packages/Node change, builds when source/configuration changes, and starts the production server with `npm start`. It opens Chrome, Edge, or the default browser after the app responds. Keep the server console open while using the app; Ctrl+C stops it. Database/server connectivity and valid configuration are still required.
 
 After pulling an update, close the existing server console and launch again. The launcher does not pull Git changes or change the database schema. If another app or `npm run dev` occupies port 3000, close it first. A second click reuses an already running production app. The first launch needs internet access for npm dependencies.
+
+The Windows launcher binds the production server to `127.0.0.1` and enables local-only HTTP login for `http://localhost:3000`. Hosted/LAN production deployments still require HTTPS. After updating the launcher, close the old server console before reopening the BAT file.
