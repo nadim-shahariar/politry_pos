@@ -353,6 +353,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       setOriginalKey(originalKey ?? values[config.headerPk]);
       await load();
       await loadDetails(originalKey ?? values[config.headerPk]);
+      return true;
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to save document.");
     } finally { savingRef.current = false; setSaving(false); }
@@ -486,7 +487,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         <div className="transaction-actions flex w-[92px] shrink-0 flex-col gap-1.5">
           {config.sidebarEditActions && mode !== "browse" ? (
             <>
-              <button className="btn btn-primary" disabled={saving} onClick={save}>
+              <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={save}>
                 Save
               </button>
               <button className="btn" onClick={cancelEdit} disabled={saving}>
@@ -767,16 +768,16 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           Close
         </button>
         {config.printable ? (
-          <button className="btn" onClick={() => setPrintOpen(true)}>
+          <button data-print-shortcut title="Print (Alt+P)" className="btn" onClick={() => setPrintOpen(true)}>
             Print
           </button>
         ) : null}
         {!config.sidebarEditActions ? (
           <>
-            <button className="btn btn-primary" disabled={saving} onClick={save}>
+            <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={save}>
               Save
             </button>
-            <button className="btn" onClick={() => save().then(() => doNew())}>
+            <button className="btn" onClick={() => save().then((saved) => { if (saved) void doNew(); })}>
               Save &amp; New
             </button>
           </>
@@ -946,7 +947,7 @@ function PrintPreview({
             {config.title} — Print Preview
           </span>
           <div className="flex gap-2">
-            <button className="btn btn-primary" onClick={() => window.print()}>
+            <button data-print-shortcut title="Print (Alt+P)" className="btn btn-primary" onClick={() => window.print()}>
               Print
             </button>
             <button className="btn" onClick={onClose}>

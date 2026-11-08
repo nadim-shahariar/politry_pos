@@ -1,5 +1,5 @@
 import { requireApiSession, assertSameOrigin, apiErrorResponse } from "@/lib/apiAuth";
-import { assertTableAccess } from "@/lib/dataAccess";
+import { assertTableAccess, validateSetupTableEntry } from "@/lib/dataAccess";
 import { NextResponse } from "next/server";
 import { deleteRow, getRow, updateRow } from "@/lib/crud";
 
@@ -33,6 +33,7 @@ export async function PUT(
     assertSameOrigin(req);
     assertTableAccess(table, session, true);
     const body = await req.json();
+    validateSetupTableEntry(table, body?.values ?? {}, true);
     const row = await updateRow(table, body?.keys ?? {}, body?.values ?? {});
     return NextResponse.json({ ok: true, row });
   } catch (error) {

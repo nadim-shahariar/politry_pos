@@ -72,7 +72,7 @@ export default function SalesSummaryScreen({onStatus}:{onStatus?:(text:string)=>
       <label className="flex flex-col gap-1">Group By<select className="sel" value={group} onChange={event=>{invalidate();setGroup(event.target.value as 'month'|'year');}}><option value="month">Month</option><option value="year">Year</option></select></label></>}
       <label className="flex flex-col gap-1">Customer<div className="flex gap-1"><input className="inp" readOnly value={customer} /><button className="btn" onClick={()=>setPicker(true)}>…</button>{account&&<button className="btn" onClick={()=>{invalidate();setAccount(null);setCustomer('All Customers');}}>All</button>}</div></label>
       <button className="btn btn-primary" disabled={loading} onClick={load}>{loading?'Loading…':'Show Report'}</button>
-      <button className="btn" disabled={!data} onClick={()=>printReport(report.current)}>Print</button><button className="btn" disabled={!data} onClick={exportCSV}>Export CSV</button>
+      <button data-print-shortcut title="Print (Alt+P)" className="btn" disabled={!data} onClick={()=>printReport(report.current)}>Print</button><button className="btn" disabled={!data} onClick={exportCSV}>Export CSV</button>
     </fieldset>
     {error&&<div role="alert" className="text-red-700">⚠ {error}</div>}
     {data&&loaded?<div ref={report} className="print-area sales-summary bg-white p-4">

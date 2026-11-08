@@ -152,7 +152,7 @@ export default function AccountPickerDialog({
   if (multiple) {
     const query = search.trim().toLowerCase();
     const visible = leaves.filter((node) => `${node.head?.Acc_Head_ID} ${node.firstLvl ?? ""} ${node.label}`.toLowerCase().includes(query));
-    return <div className="fixed inset-0 z-[2000] flex items-center justify-center" style={{ background: "rgba(10,30,55,0.35)" }}>
+    return <div data-save-blocker="true" className="fixed inset-0 z-[2000] flex items-center justify-center" style={{ background: "rgba(10,30,55,0.35)" }}>
       <div role="dialog" aria-modal="true" aria-label={title} className="win-window flex flex-col" style={{ width: 760, maxWidth: "95vw", height: 560, maxHeight: "90vh" }}>
         <div className="win-titlebar flex items-center justify-between px-3 py-2"><strong>{title}</strong><button className="btn btn-sm" onClick={onClose}>✕</button></div>
         <div className="flex min-h-0 flex-1 flex-col gap-2 bg-[#eef4fa] p-3">
@@ -183,6 +183,7 @@ export default function AccountPickerDialog({
 
   return (
     <div
+      data-save-blocker="true"
       className="fixed inset-0 z-[2000] flex items-center justify-center"
       style={{ background: "rgba(10,30,55,0.35)" }}
       tabIndex={-1}

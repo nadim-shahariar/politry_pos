@@ -106,6 +106,7 @@ function harness({ failDetail = false, failDeleteHeader = false, duplicate = fal
     }
   }
   const service = load('lib/documentTransactions.ts', {
+    './entryValidation': load('lib/entryValidation.ts', {}),
     './voucherNumber': load('lib/voucherNumber.ts', {}),
     'mssql': { Transaction, Request, ISOLATION_LEVEL: { SERIALIZABLE: 'SERIALIZABLE' } },
     './db': { getPool: async () => ({}) }, './meta': { getTableMeta: async (table) => metas[table] },
@@ -114,7 +115,7 @@ function harness({ failDetail = false, failDeleteHeader = false, duplicate = fal
   });
   return { ...service, headers, details, calls, initialHeader, initialDetail, state: () => ({ commits, rollbacks }) };
 }
-const edit = { mode: 'edit', originalKey: 'CC001', values: { CC_Voucher_ID: 'CC001', Voucher_Date: '2026-11-08', Particulars: 'edited' },
+const edit = { mode: 'edit', originalKey: 'CC001', values: { CC_Voucher_ID: 'CC001', Voucher_Date: '2026-11-08', Acc_Dr_ID: 1110001, Particulars: 'edited' },
   details: [{ Acc_Cr_ID: 1510001, Amount: 75, Particulars: 'first' }, { Acc_Cr_ID: 1510002, Amount: 25, Particulars: 'second' }] };
 (async () => {
   const success = harness();

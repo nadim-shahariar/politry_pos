@@ -314,7 +314,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
           className="print-hide flex items-center gap-2 border-b px-3 py-1.5"
           style={{ background: "linear-gradient(to bottom,#f7fbff,#e4eef9)", borderColor: "#8fb2d6" }}
         >
-          <button className="btn btn-sm" onClick={() => printReport(printRef.current)}>
+          <button data-print-shortcut title="Print (Alt+P)" className="btn btn-sm" onClick={() => printReport(printRef.current)}>
             {bangla ? "প্রিন্ট" : "Print"}
           </button>
           <button className="btn btn-sm" onClick={() => setBangla(!bangla)}>

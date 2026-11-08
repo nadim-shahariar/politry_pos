@@ -168,7 +168,17 @@ export default function ChartOfAccountsScreen({ onStatus }: Props) {
     return id;
   }
 
+  const saveInFlight = useRef(false);
+  const [saving, setSaving] = useState(false);
   async function save() {
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
+    setSaving(true);
+    try { await saveRecord(); }
+    catch (error) { setError(error instanceof Error ? error.message : "Unable to save account."); }
+    finally { saveInFlight.current = false; setSaving(false); }
+  }
+  async function saveRecord() {
     setError(null);
     const headName = head.trim();
     const subheadName = subhead.trim();
@@ -469,7 +479,7 @@ export default function ChartOfAccountsScreen({ onStatus }: Props) {
         <button className="btn" onClick={doNew}>
           New
         </button>
-        <button className="btn btn-primary" onClick={save}>
+        <button data-save-shortcut title="Save (Alt+S)" disabled={saving} className="btn btn-primary" onClick={save}>
           Save
         </button>
       </div>

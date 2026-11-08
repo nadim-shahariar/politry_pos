@@ -80,7 +80,7 @@ export default function SalesReturnNoteScreen({onStatus}:{onStatus?:(text:string
       <div className="transaction-layout flex min-h-0 flex-1 gap-3 overflow-auto p-3">
         <div className="transaction-actions flex w-[92px] shrink-0 flex-col gap-1.5">
           <button className="btn" disabled={busy} onClick={() => { reset(); setNotice(''); }}>New</button>
-          <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+          <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
           <button className="btn" disabled={busy} onClick={() => { reset(); setNotice(''); }}>Cancel</button>
           <button className="btn" disabled={busy || !id} onClick={remove}>Delete</button>
           <button className="btn" disabled={busy} onClick={load}>Refresh</button>

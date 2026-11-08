@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { triggerSaveShortcut, triggerPrintShortcut } from "@/lib/saveShortcut";
+
 export type WindowState = {
   id: number;
   menuId: number;
@@ -38,6 +40,14 @@ export default function ChildWindow({
   onGeometry,
   statusText,
 }: Props) {
+  const windowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!active || win.minimized) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (windowRef.current) { triggerSaveShortcut(event, windowRef.current); triggerPrintShortcut(event, windowRef.current); } };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [active, win.minimized]);
+
   const [dragging, setDragging] = useState(false);
   const dragOffset = useRef({ x: 0, y: 0 });
 
@@ -86,6 +96,7 @@ export default function ChildWindow({
 
   return (
     <div
+      ref={windowRef}
       className="child-window win-window flex min-h-0 min-w-0 flex-col"
       style={style}
       onMouseDown={() => {

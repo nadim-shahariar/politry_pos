@@ -1,3 +1,4 @@
+import { validateSetupEntry } from "./entryValidation";
 import { REGISTRY } from "./screens/registry";
 import { TRANSACTIONS } from "./screens/transactions";
 import { ApiAuthError } from "./apiAuth";
@@ -28,4 +29,10 @@ export function assertTableAccess(table: string, session: AuthSession, write = f
   if (!(setupTables.has(name) || extraWriteTables.has(name)) || name.startsWith("v")) {
     throw new ApiAuthError("This table is read-only.", 403);
   }
+}
+
+export function validateSetupTableEntry(table: string, values: unknown, partial = false): void {
+  if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Invalid entry data.");
+  const config = Object.values(REGISTRY).find((screen) => screen.kind === "setup" && screen.table.toLowerCase() === table.toLowerCase());
+  if (config?.kind === "setup") validateSetupEntry(config, values as Record<string, unknown>, partial);
 }

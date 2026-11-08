@@ -1,4 +1,5 @@
 import sql from "mssql";
+import { isMeaningfulLine, validateDocumentLine, validateDocumentHeader } from "./entryValidation";
 import { nextCashCreditNumber } from "./voucherNumber";
 import { getPool } from "./db";
 import { getTableMeta, type ColumnMeta, type TableMeta } from "./meta";
@@ -131,12 +132,11 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
   if (values[config.headerDateCol] === undefined || values[config.headerDateCol] === null || values[config.headerDateCol] === "") {
     throw new Error("A document date is required.");
   }
+  validateDocumentHeader(config, values);
   const details: Record<string, unknown>[] = [];
   for (const [index, candidate] of input.details.entries()) {
     if (!record(candidate)) throw new Error(`Line ${index + 1} is invalid.`);
-    const meaningful = config.detailFields.some((field) =>
-      field.defaultValue === undefined && candidate[field.col] !== "" && candidate[field.col] !== null && candidate[field.col] !== undefined
-    );
+    const meaningful = isMeaningfulLine(config.detailFields, candidate);
     if (!meaningful) continue;
     const row: Record<string, unknown> = {};
     for (const field of config.detailFields) {
@@ -149,6 +149,7 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     if (config.autoInvoiceNumber) {
       row.Product_Discount = getLineAmounts(row.Qty, row.Sales_Price, row.Product_Discount).discount;
     }
+    validateDocumentLine(config, row, index);
     details.push(row);
   }
   if (!details.length) throw new Error("Add at least one completed document line.");

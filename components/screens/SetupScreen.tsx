@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetupScreen as SetupScreenConfig, FieldSpec } from "@/lib/screens";
 import { apiGet, apiSend, fetchLookup, invalidateLookups } from "@/lib/client";
 import type { AccountTreeNode } from "@/lib/accountTree";
+import { validateSetupEntry } from "@/lib/entryValidation";
 import DataGrid, { type GridColumn } from "../ui/DataGrid";
 import FormField from "../ui/FormField";
 import AccountPickerDialog from "../ui/AccountPickerDialog";
@@ -181,6 +182,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
     setSaving(true);
     try {
       setError(null);
+      validateSetupEntry(config, values);
       const payload: Record<string, unknown> = {};
       for (const f of config.fields) {
         if (f.readOnly) continue;
@@ -343,7 +345,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
         <div className="flex w-[92px] flex-col gap-1.5">
           {config.sidebarEditActions && mode !== "browse" ? (
             <>
-              <button className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
+              <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
                 {saving ? "Saving…" : "Save"}
               </button>
               <button className="btn" onClick={cancelEdit}>
@@ -483,7 +485,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
         </button>
         {!config.sidebarEditActions ? (
           <>
-            <button className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
+            <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
               Save
             </button>
             <button className="btn" disabled={saving} onClick={() => save(false, true)}>

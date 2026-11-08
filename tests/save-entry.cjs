@@ -1,0 +1,38 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
+function load(file){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});return exports;}
+const {triggerSaveShortcut,triggerPrintShortcut}=load('lib/saveShortcut.ts');
+let clicked=0,prevented=0,blocked=false,disabled=false;
+const button={get disabled(){return disabled;},closest:()=>null,click:()=>clicked++};
+const root={querySelector:()=>blocked?{}:null,querySelectorAll:()=>[button]};
+const key=(patch={})=>({altKey:true,ctrlKey:false,metaKey:false,shiftKey:false,isComposing:false,key:'s',repeat:false,preventDefault:()=>prevented++,...patch});
+triggerSaveShortcut(key(),root);assert.equal(clicked,1);assert.equal(prevented,1);
+triggerSaveShortcut(key({key:'S'}),root);assert.equal(clicked,2);
+for(const patch of [{altKey:false},{ctrlKey:true},{metaKey:true},{isComposing:true},{repeat:true}])triggerSaveShortcut(key(patch),root);
+assert.equal(clicked,2);
+blocked=true;triggerSaveShortcut(key(),root);assert.equal(clicked,2);
+blocked=false;disabled=true;triggerSaveShortcut(key(),root);assert.equal(clicked,2);
+const {validateSetupEntry,validateDocumentLine,isMeaningfulLine}=load('lib/entryValidation.ts');
+const setup={pk:'ID',fields:[{col:'ID'},{col:'Name',label:'Name'},{col:'Address'}]};
+assert.throws(()=>validateSetupEntry(setup,{ID:1,Name:'   '}),/Name/);
+validateSetupEntry(setup,{Name:'Customer'});validateSetupEntry(setup,{Address:'Updated'},true);
+assert.throws(()=>validateSetupEntry(setup,{Name:' '},true));
+const config={detailFields:[{col:'Acc_Dr_ID',label:'Account',type:'select',lookup:'accHead'},{col:'Amount',label:'Amount',type:'money'},{col:'Particulars'}],amount:{total:'Amount'}};
+for(const row of [{Particulars:' '},{Acc_Dr_ID:1},{Acc_Dr_ID:1,Amount:0},{Acc_Dr_ID:1,Amount:-10},{Amount:10}])assert.throws(()=>validateDocumentLine(config,row,0));
+validateDocumentLine(config,{Acc_Dr_ID:1,Amount:10},0);
+assert.equal(isMeaningfulLine(config.detailFields,{Particulars:'   '}),false);
+const invoice={detailFields:[{col:'Qty',label:'Qty'},{col:'Rate',label:'Rate'}],amount:{qty:'Qty',rate:'Rate'}};
+assert.throws(()=>validateDocumentLine(invoice,{Qty:10,Rate:''},0));
+assert.throws(()=>validateDocumentLine(invoice,{Qty:0,Rate:100},0));
+validateDocumentLine(invoice,{Qty:10,Rate:100},0);
+console.log('Passed Alt+S, repeat/modal/disabled safeguards, whitespace-only entries, required names/accounts/amounts and quantity/rate checks.');
+
+disabled=false;
+let selectedSelector='';
+const printRoot={querySelector:()=>null,querySelectorAll:(selector)=>{selectedSelector=selector;return [button];}};
+const beforePrint=clicked;
+triggerPrintShortcut(key({key:'p'}),printRoot);
+assert.equal(clicked,beforePrint+1);assert.equal(selectedSelector,'button[data-print-shortcut]');
+triggerPrintShortcut(key({key:'P',repeat:true}),printRoot);
+triggerPrintShortcut(key({key:'s'}),printRoot);
+assert.equal(clicked,beforePrint+1);
+console.log('Passed Alt+P print routing, uppercase key, repeated-key suppression and separation from Save.');
