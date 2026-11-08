@@ -23,6 +23,8 @@ export type FieldSpec = {
   placeholder?: string;
   /** Value used when a new (detail) row is created. */
   defaultValue?: unknown;
+  /** Display name for the default select value while its lookup is unavailable. */
+  defaultLabel?: string;
   /** Shows a "…" button that opens the Chart of Accounts picker. */
   picker?: { typeId?: number; nameColumn?: string; title?: string };
   /** Horizontal alignment of the label text (classic layouts right-align). */

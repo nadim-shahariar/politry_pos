@@ -14,19 +14,28 @@ export default function LoginDialog({ onAuthenticated }: { onAuthenticated: (ses
     event.preventDefault();
     setLoading(true);
     setError(null);
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userType, userName, password }),
-    });
-    const result = await response.json();
-    setLoading(false);
-    if (!response.ok || !result.ok) {
-      setError(result.error || "Login failed.");
-      return;
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userType, userName, password }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.ok || !result.session) {
+        setError(
+          typeof result?.error === "string"
+            ? result.error
+            : "Login could not be completed. Please try again."
+        );
+        return;
+      }
+      setPassword("");
+      onAuthenticated(result.session);
+    } catch {
+      setError("Unable to reach the login server. Please try again.");
+    } finally {
+      setLoading(false);
     }
-    setPassword("");
-    onAuthenticated(result.session);
   }
 
   return (

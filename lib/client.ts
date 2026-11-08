@@ -14,8 +14,8 @@ async function handle<T>(res: Response): Promise<ApiResult<T>> {
   return json as ApiResult<T>;
 }
 
-export async function apiGet<T>(url: string): Promise<ApiResult<T>> {
-  const res = await fetch(url, { cache: "no-store" });
+export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<ApiResult<T>> {
+  const res = await fetch(url, { cache: "no-store", signal });
   return handle<T>(res);
 }
 
@@ -33,15 +33,63 @@ export async function apiSend<T>(
 }
 
 const lookupCache = new Map<string, LookupItem[]>();
+const pendingLookups = new Map<string, Promise<LookupItem[]>>();
+const lookupVersions = new Map<string, number>();
+const lookupListeners = new Set<(kinds: readonly string[]) => void>();
 
-export async function fetchLookup(kind: string): Promise<LookupItem[]> {
-  if (lookupCache.has(kind)) return lookupCache.get(kind)!;
-  const res = await apiGet<{ items: LookupItem[] }>(`/api/lookups?kind=${encodeURIComponent(kind)}`);
-  if (res.ok) {
-    lookupCache.set(kind, res.items);
-    return res.items;
+export function subscribeLookupUpdates(listener: (kinds: readonly string[]) => void): () => void {
+  lookupListeners.add(listener);
+  return () => { lookupListeners.delete(listener); };
+}
+
+export function invalidateLookups(...kinds: string[]): void {
+  for (const kind of kinds) {
+    lookupCache.delete(kind);
+    pendingLookups.delete(kind);
+    lookupVersions.set(kind, (lookupVersions.get(kind) ?? 0) + 1);
   }
-  return [];
+  for (const listener of lookupListeners) listener(kinds);
+}
+
+
+export async function fetchLookup(kind: string, throwOnError = false): Promise<LookupItem[]> {
+  if (lookupCache.has(kind)) return lookupCache.get(kind)!;
+  let pending = pendingLookups.get(kind);
+  if (!pending) {
+    const version = lookupVersions.get(kind) ?? 0;
+    pending = (async () => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Options could not be loaded within 15 seconds. Check the database connection and retry."));
+          controller.abort();
+        }, 15000);
+      });
+      try {
+        // Bound both the network request and reading its response body.
+        const res = await Promise.race([
+          apiGet<{ items: LookupItem[] }>(`/api/lookups?kind=${encodeURIComponent(kind)}`, controller.signal),
+          timeout,
+        ]);
+        if (!res.ok) throw new Error(res.error);
+        // An empty result may be temporary; let the user retry instead of caching it.
+        if (res.items.length && (lookupVersions.get(kind) ?? 0) === version) lookupCache.set(kind, res.items);
+        return res.items;
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    pendingLookups.set(kind, pending);
+  }
+  try {
+    return await pending;
+  } catch (error) {
+    if (throwOnError) throw error;
+    return [];
+  } finally {
+    if (pendingLookups.get(kind) === pending) pendingLookups.delete(kind);
+  }
 }
 
 export function formatCell(value: unknown, format?: string): string {

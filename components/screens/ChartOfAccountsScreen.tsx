@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiSend } from "@/lib/client";
+import { apiGet, apiSend, subscribeLookupUpdates } from "@/lib/client";
 import {
   buildAccountTree,
   type AccountHead,
@@ -69,6 +69,10 @@ export default function ChartOfAccountsScreen({ onStatus }: Props) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => subscribeLookupUpdates((kinds) => {
+    if (kinds.includes("accountsReceivable")) void load();
+  }), [load]);
 
   const tree = useMemo(() => buildAccountTree(types, heads), [types, heads]);
 

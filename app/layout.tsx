@@ -12,7 +12,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="font-ui">{children}</body>
+      <body className="font-ui" suppressHydrationWarning>{children}</body>
     </html>
   );
 }

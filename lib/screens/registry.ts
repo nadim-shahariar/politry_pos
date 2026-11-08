@@ -437,12 +437,13 @@ REGISTRY[52] = setup({
       inlineLabel: true,
     }),
     f("Acc_Cus_ID", "Customer No", {
-      type: "number",
+      readOnly: true,
+      placeholder: "Assigned on save",
       inlineLabel: true,
       picker: {
         typeId: 15,
         nameColumn: "Name",
-        title: "Chart of Accounts — Select a customer",
+        title: "Accounts Receivable — Select an existing customer account",
       },
     }),
     f("Name", "Name", { inlineLabel: true }),

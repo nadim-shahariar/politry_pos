@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetupScreen as SetupScreenConfig, FieldSpec } from "@/lib/screens";
-import { apiGet, apiSend, fetchLookup } from "@/lib/client";
+import { apiGet, apiSend, fetchLookup, invalidateLookups } from "@/lib/client";
 import type { AccountTreeNode } from "@/lib/accountTree";
 import DataGrid, { type GridColumn } from "../ui/DataGrid";
 import FormField from "../ui/FormField";
@@ -29,6 +29,11 @@ export default function SetupScreen({ config, onStatus }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [labelMaps, setLabelMaps] = useState<Record<string, Record<string, string>>>({});
   const [pickerField, setPickerField] = useState<FieldSpec | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const isCustomer = config.table === "Customer";
+  const [linkedAccountId, setLinkedAccountId] = useState<number | null>(null);
+
 
   const onStatusRef = useRef(onStatus);
   useEffect(() => {
@@ -100,6 +105,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
   }
 
   function doNew() {
+    setLinkedAccountId(null);
     const blank: Record<string, unknown> = {};
     for (const f of config.fields) {
       if (f.defaultValue !== undefined) blank[f.col] = f.defaultValue;
@@ -136,6 +142,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
   }
 
   function cancelEdit() {
+    setLinkedAccountId(null);
     if (selected >= 0 && rows[selected]) {
       const row = rows[selected];
       setValues({ ...row });
@@ -151,6 +158,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
   }
 
   function doSelect(index: number, row: Record<string, unknown>) {
+    setLinkedAccountId(null);
     setSelected(index);
     setValues({ ...row });
     const keys: Record<string, unknown> = {};
@@ -168,60 +176,73 @@ export default function SetupScreen({ config, onStatus }: Props) {
   }
 
   async function save(closeAfter: boolean, keepNew: boolean) {
-    setError(null);
-    const payload: Record<string, unknown> = {};
-    for (const f of config.fields) {
-      if (f.readOnly) continue;
-      payload[f.col] = values[f.col];
-    }
-    const isNew = mode === "new" || originalKeys === null;
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      setError(null);
+      const payload: Record<string, unknown> = {};
+      for (const f of config.fields) {
+        if (f.readOnly) continue;
+        payload[f.col] = values[f.col];
+      }
+      const isNew = mode === "new" || originalKeys === null;
 
-    const res = isNew
-      ? await apiSend<{ row: Record<string, unknown> }>(
-          `/api/data/${encodeURIComponent(config.table)}`,
-          "POST",
-          { values: payload }
-        )
-      : await apiSend<{ row: Record<string, unknown> }>(
-          `/api/data/${encodeURIComponent(config.table)}/row`,
-          "PUT",
-          { keys: keyValues(), values: payload }
-        );
+      const res = isNew
+        ? await apiSend<{ row: Record<string, unknown> }>(
+            isCustomer ? "/api/customers" : `/api/data/${encodeURIComponent(config.table)}`,
+            "POST",
+            { values: payload, ...(isCustomer && linkedAccountId !== null ? { accountId: linkedAccountId } : {}) }
+          )
+        : await apiSend<{ row: Record<string, unknown> }>(
+            isCustomer ? `/api/customers/${encodeURIComponent(String(keyValues()[config.pk]))}` : `/api/data/${encodeURIComponent(config.table)}/row`,
+            "PUT",
+            { keys: keyValues(), values: payload }
+          );
 
-    if (!res.ok) {
-      setError(res.error);
+      if (!res.ok) {
+        setError(res.error);
+        onStatus?.("Save failed");
+        return;
+      }
+      if (isCustomer) invalidateLookups("customer", "accountsReceivable", "accHead");
+      flash(isCustomer && isNew ? `Customer ${res.row?.[config.pk]} created in Accounts Receivable.` : "Record saved.");
+      onStatus?.("Record saved");
+
+      if (config.resetAfterSave) {
+        setLinkedAccountId(null);
+        setValues({});
+        setOriginalKeys(null);
+        setSelected(-1);
+        setMode("browse");
+        await load();
+        return;
+      }
+
+      if (keepNew) {
+        doNew();
+        await load();
+        return;
+      }
+
+      setMode("edit");
+      if (res.row) {
+        setValues({ ...res.row });
+        const keys: Record<string, unknown> = {};
+        keys[config.pk] = res.row[config.pk];
+        setOriginalKeys(keys);
+        setSelected(-1);
+      }
+      await load();
+      if (closeAfter) {
+        onStatus?.("Saved");
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to save the record.");
       onStatus?.("Save failed");
-      return;
-    }
-    flash("Record saved.");
-    onStatus?.("Record saved");
-
-    if (config.resetAfterSave) {
-      setValues({});
-      setOriginalKeys(null);
-      setSelected(-1);
-      setMode("browse");
-      await load();
-      return;
-    }
-
-    if (keepNew) {
-      doNew();
-      await load();
-      return;
-    }
-
-    setMode("edit");
-    if (res.row) {
-      setValues({ ...res.row });
-      const keys: Record<string, unknown> = {};
-      keys[config.pk] = res.row[config.pk];
-      setOriginalKeys(keys);
-      setSelected(-1);
-    }
-    await load();
-    if (closeAfter) {
-      onStatus?.("Saved");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -254,14 +275,26 @@ export default function SetupScreen({ config, onStatus }: Props) {
     if (!field || !node.head) return;
     const id = Number(node.head.Acc_Head_ID);
     if (!Number.isFinite(id)) return;
-    const name = node.label;
+    if (isCustomer && Number(node.head.Acc_Type_ID) !== 15) {
+      setError("Select an Accounts Receivable account.");
+      return;
+    }
+    const name = isCustomer
+      ? [node.head.Fifth_Lvl, node.head.Forth_Lvl, node.head.Third_Lvl, node.head.Second_Lvl, node.head.First_Lvl]
+          .map((value) => String(value ?? "").trim()).find(Boolean) || node.label
+      : node.label;
 
     // If a record with this key already exists, load it so the user can update the details.
     const keys: Record<string, unknown> = { [config.pk]: id };
     const res = await apiGet<{ row: Record<string, unknown> | null }>(
       `/api/data/${encodeURIComponent(config.table)}/row?keys=${encodeURIComponent(JSON.stringify(keys))}`
     );
-    if (res.ok && res.row) {
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    if (res.row) {
+      setLinkedAccountId(null);
       setValues({ ...res.row });
       setOriginalKeys(keys);
       setSelected(-1);
@@ -271,8 +304,11 @@ export default function SetupScreen({ config, onStatus }: Props) {
       return;
     }
 
+    setLinkedAccountId(isCustomer ? id : null);
     setValues((prev) => {
-      const next = { ...prev };
+      const next: Record<string, unknown> = isCustomer && originalKeys
+        ? Object.fromEntries(config.fields.map((field) => [field.col, field.defaultValue ?? (field.type === "checkbox" ? false : "")]))
+        : { ...prev };
       next[field.col] = id;
       if (field.picker?.nameColumn) next[field.picker.nameColumn] = name;
       return next;
@@ -292,6 +328,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
         open={pickerField !== null}
         title={pickerField?.picker?.title ?? "Chart of Accounts — Select an account"}
         typeId={pickerField?.picker?.typeId}
+        restrictType={isCustomer}
         onClose={() => setPickerField(null)}
         onSelect={applyPick}
       />
@@ -301,13 +338,13 @@ export default function SetupScreen({ config, onStatus }: Props) {
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
+      <fieldset disabled={saving} className="flex min-h-0 min-w-0 flex-1 gap-3 p-3">
         {/* left toolbar */}
         <div className="flex w-[92px] flex-col gap-1.5">
           {config.sidebarEditActions && mode !== "browse" ? (
             <>
-              <button className="btn btn-primary" onClick={() => save(false, false)}>
-                Save
+              <button className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
+                {saving ? "Saving…" : "Save"}
               </button>
               <button className="btn" onClick={cancelEdit}>
                 Cancel
@@ -347,6 +384,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
         >
           <fieldset className={`groupbox shrink-0 ${config.compactForm ? "p-2" : "p-3"}`}>
             <legend className="fieldset-legend px-1">Record</legend>
+            {isCustomer && mode === "new" ? <p className="mb-2 text-[11px] text-[#20527d]">{linkedAccountId !== null ? "Customer details will be saved under the selected Accounts Receivable account." : "Leave Customer No as Assigned on save for a new customer, or use … to select an existing account."}</p> : null}
             <div
               className={`grid gap-x-4 ${config.compactForm ? "gap-y-1" : "gap-y-2"}`}
               style={{
@@ -413,7 +451,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
             />
           </div>
         </div>
-      </div>
+      </fieldset>
 
       {/* status / message line */}
       <div className="px-3 pb-1">
@@ -432,6 +470,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
       <div className="statusbar flex items-center justify-end gap-2 px-3 py-2">
         <button
           className="btn"
+          disabled={saving}
           onClick={() => {
             setMode("browse");
             setValues({});
@@ -444,13 +483,13 @@ export default function SetupScreen({ config, onStatus }: Props) {
         </button>
         {!config.sidebarEditActions ? (
           <>
-            <button className="btn btn-primary" onClick={() => save(false, false)}>
+            <button className="btn btn-primary" disabled={saving} onClick={() => save(false, false)}>
               Save
             </button>
-            <button className="btn" onClick={() => save(false, true)}>
+            <button className="btn" disabled={saving} onClick={() => save(false, true)}>
               Save &amp; New
             </button>
-            <button className="btn" onClick={() => save(true, false)}>
+            <button className="btn" disabled={saving} onClick={() => save(true, false)}>
               Save &amp; Close
             </button>
           </>

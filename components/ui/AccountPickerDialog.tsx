@@ -15,6 +15,8 @@ type Props = {
   title?: string;
   /** Account type to expand/focus when the dialog opens (e.g. 15 = Accounts Receivable). */
   typeId?: number;
+  /** Limit selectable accounts to the requested type. */
+  restrictType?: boolean;
   onClose: () => void;
   onSelect: (node: AccountTreeNode) => void;
 };
@@ -23,6 +25,7 @@ export default function AccountPickerDialog({
   open,
   title = "Chart of Accounts — Select an account",
   typeId,
+  restrictType = false,
   onClose,
   onSelect,
 }: Props) {
@@ -63,7 +66,10 @@ export default function AccountPickerDialog({
     };
   }, [open, typeId]);
 
-  const tree = useMemo(() => buildAccountTree(types, heads), [types, heads]);
+  const tree = useMemo(() => buildAccountTree(
+    restrictType && typeId ? types.filter((type) => type.Acc_Type_ID === typeId) : types,
+    restrictType && typeId ? heads.filter((head) => head.Acc_Type_ID === typeId) : heads
+  ), [types, heads, restrictType, typeId]);
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, AccountTreeNode>();

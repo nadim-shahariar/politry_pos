@@ -1,19 +1,31 @@
 import sql from "mssql";
+import { isIP } from "node:net";
 
 const globalForDb = globalThis as unknown as {
   __chPool?: Promise<sql.ConnectionPool>;
 };
 
 function buildConfig(): sql.config {
+  const server = process.env.DB_SERVER || "192.168.1.12";
+  const trustServerCertificate = (process.env.DB_TRUST_CERT ?? "true") === "true";
+  // Tedious passes this name to TLS, where recent Node versions reject IPs.
+  // A placeholder is safe only when certificate identity checking is disabled.
+  const serverName = process.env.DB_TLS_SERVER_NAME ||
+    (isIP(server) && trustServerCertificate ? "localhost" : undefined);
+  if (serverName && isIP(serverName)) {
+    throw new Error("DB_TLS_SERVER_NAME must be a hostname, not an IP address.");
+  }
+
   return {
-    server: process.env.DB_SERVER || "localhost",
+    server,
     port: Number(process.env.DB_PORT || 1433),
     user: process.env.DB_USER || "sa",
     password: process.env.DB_PASSWORD || "",
     database: process.env.DB_NAME || "MMALI",
     options: {
       encrypt: (process.env.DB_ENCRYPT ?? "true") === "true",
-      trustServerCertificate: (process.env.DB_TRUST_CERT ?? "true") === "true",
+      trustServerCertificate,
+      serverName,
       enableArithAbort: true,
     },
     pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },

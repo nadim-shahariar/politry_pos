@@ -120,7 +120,7 @@ export default function FormField({ field, value, onChange, disabled, onPick, co
   if (field.inlineLabel) {
     return (
       <div
-        className="flex items-center gap-2"
+        className="form-field form-field-inline flex min-w-0 items-center gap-2"
         style={{ gridColumn: field.span ? `span ${field.span}` : undefined }}
       >
         {field.label ? (
@@ -151,7 +151,7 @@ export default function FormField({ field, value, onChange, disabled, onPick, co
 
   return (
     <div
-      className="flex flex-col"
+      className="form-field flex min-w-0 flex-col"
       style={{ gridColumn: field.span ? `span ${field.span}` : undefined }}
     >
       <label

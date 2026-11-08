@@ -1,5 +1,6 @@
 import { query } from "./db";
 import { ident } from "./sql";
+import { ACCOUNTS_RECEIVABLE_TYPE_ID } from "./accountTree";
 
 export type LookupItem = { value: string | number; label: string };
 
@@ -26,6 +27,15 @@ const LOOKUPS: Record<string, LookupDef> = {
   employee: { table: "Employee", value: "Acc_Emp_ID", label: "E_Name", orderBy: "E_Name" },
   supplier: { table: "Supplier", value: "Acc_Sup_ID", label: "Firm_Name", orderBy: "Firm_Name" },
   customer: { table: "Customer", value: "Acc_Cus_ID", label: "Name", orderBy: "Name" },
+  accountsReceivable: {
+    table: "Acc_Head",
+    value: "Acc_Head_ID",
+    label: "First_Lvl",
+    labelParts: ["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"],
+    prefixValue: true,
+    orderBy: "Acc_Head_ID",
+    where: `[Acc_Type_ID] = ${ACCOUNTS_RECEIVABLE_TYPE_ID}`,
+  },
   salesInvoice: {
     table: "Sales_Invoice",
     value: "S_Inv_ID",
@@ -132,6 +142,19 @@ export async function resolveLookup(
     FROM ${ident(def.table)}
     ${where}
     ORDER BY ${ident(def.orderBy ?? def.label)}`;
+
+  if (kind === "accountsReceivable") {
+    // Read account names directly; construct the hierarchy without SQL string helpers.
+    const rows = await query<{ value: string | number } & Record<string, unknown>>(
+      `SELECT TOP ${max} ${valueRef} AS value, ${labelParts.map(ident).join(", ")}
+       FROM ${ident(def.table)} ${where} ORDER BY ${ident(def.orderBy ?? def.label)}`,
+      params
+    );
+    return rows.map((row) => {
+      const name = labelParts.map((column) => String(row[column] ?? "").trim()).filter(Boolean).join(CONCAT_SEP);
+      return { value: row.value, label: name ? `${name} (${row.value})` : String(row.value) };
+    });
+  }
 
   const rows = await query<{ value: string | number; label: string }>(sqlText, params);
   return rows.map((r) => ({ value: r.value, label: r.label }));

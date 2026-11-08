@@ -33,13 +33,12 @@ const COMPANY = [
 
 /** column widths must sum to 100 so header and body always line up */
 const COLS = [
-  { label: "Voucher_ID", width: "18%" },
-  { label: "Date / Rate", width: "15%" },
-  { label: "Particular / Qty", width: "25%" },
-  { label: "Balance B/D", width: "11%" },
-  { label: "DR", width: "10%" },
-  { label: "CR", width: "10%" },
-  { label: "Balance", width: "11%" },
+  { label: "Voucher_ID", width: "20%" },
+  { label: "Date / Rate", width: "16%" },
+  { label: "Particular / Qty", width: "28%" },
+  { label: "DR", width: "12%" },
+  { label: "CR", width: "12%" },
+  { label: "Balance", width: "12%" },
 ];
 
 /** Header and every body row share this exact template, so columns can never drift. */
@@ -152,7 +151,6 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
       { text: "Balance B/D", bold: true },
       { text: fmtDate(from) },
       {},
-      { text: money(data.openingBalance) },
       {},
       {},
       { text: money(data.openingBalance), bold: true },
@@ -189,7 +187,6 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             </>
           ),
         },
-        {},
         { text: r.DR ? money(r.DR) : "0.00" },
         { text: r.CR ? money(r.CR) : "0.00" },
         { text: money(running) },
@@ -197,7 +194,6 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     }
     rowsForRender.push([
       { text: "Balance", bold: true },
-      {},
       {},
       {},
       { text: money(drTotal), bold: true },
