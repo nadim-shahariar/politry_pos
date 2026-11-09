@@ -63,12 +63,26 @@ export async function listRows(
     params.fval = opts.filter.value;
   }
 
-  if (opts.search && opts.search.trim() && opts.searchOn?.length) {
-    const cols = opts.searchOn.filter(isValidIdentifier);
-    if (cols.length) {
-      params.q = `%${opts.search.trim()}%`;
-      whereParts.push(`(${cols.map((c) => `${ident(c)} LIKE @q`).join(" OR ")})`);
+  if (opts.search?.trim()) {
+    // Search actual metadata columns, including IDs, amounts and ISO dates.
+    const searchable = meta.columns.filter((column) =>
+      !["image", "binary", "varbinary", "timestamp", "rowversion", "geography", "geometry", "hierarchyid"].includes(column.dataType)
+    );
+    const requested = opts.searchOn?.length ? new Set(opts.searchOn.map((name) => name.toLowerCase())) : null;
+    const cols = searchable.filter((column) => !requested || requested.has(column.name.toLowerCase()));
+    params.q = `%${opts.search.trim().replace(/[~%_\[]/g, "~$&")}%`;
+    const matches = cols.map((column) =>
+      `CONVERT(nvarchar(max), ${ident(table)}.${ident(column.name)}, 23) LIKE @q ESCAPE '~'`
+    );
+    // Documents store account codes; users also need to find them by account name.
+    const accountColumns = cols.filter((column) => /^Acc_.*_ID$/i.test(column.name) && column.name !== "Acc_Type_ID");
+    if (accountColumns.length) {
+      const names = ["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"];
+      matches.push(`EXISTS (SELECT 1 FROM [Acc_Head] AS [SearchAccount] WHERE (${accountColumns.map((column) =>
+        `[SearchAccount].[Acc_Head_ID] = ${ident(table)}.${ident(column.name)}`
+      ).join(" OR ")}) AND (${names.map((name) => `[SearchAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}))`);
     }
+    whereParts.push(matches.length ? `(${matches.join(" OR ")})` : "1 = 0");
   }
 
   const where = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";

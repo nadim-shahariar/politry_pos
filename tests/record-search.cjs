@@ -1,0 +1,33 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const exportsObject = {};
+let captured;
+const columns = [['S_Inv_ID','varchar'],['S_Inv_date','datetime'],['Acc_Cus_ID','int'],['G_Total','money'],['Descs','text'],['Photo','image']].map(([name,dataType])=>({name,dataType}));
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText, {
+  exports: exportsObject,
+  require: name => ({
+    './db': {query: async (sql,params) => {captured={sql,params};return []; }},
+    './meta': {getTableMeta:async()=>({columns,primaryKey:['S_Inv_ID']})},
+    './sql': {ident: name => {assert.match(name,/^[A-Za-z_][A-Za-z0-9_]*$/);return `[${name}]`;}, isValidIdentifier:name=>/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)},
+  })[name],
+});
+(async()=>{
+  await exportsObject.listRows('Sales_Invoice',{search:'Ali_50%',filter:{column:'Posted',value:1},top:300});
+  assert.equal(captured.params.q,'%Ali~_50~%%');
+  assert.equal(captured.params.fval,1);
+  assert.ok(captured.sql.includes('CONVERT(nvarchar(max), [Sales_Invoice].[S_Inv_date], 23)'));
+  assert.ok(captured.sql.includes('[SearchAccount].[Acc_Head_ID] = [Sales_Invoice].[Acc_Cus_ID]'));
+  assert.ok(captured.sql.includes('[SearchAccount].[Fifth_Lvl] LIKE @q'));
+  assert.ok(!captured.sql.includes('CONVERT(nvarchar(max), [Sales_Invoice].[Photo]'));
+  assert.ok(!captured.sql.includes('Ali_50%'));
+  await exportsObject.listRows('Sales_Invoice',{search:'abc',searchOn:['Missing','Descs']});
+  assert.ok(captured.sql.includes('[Sales_Invoice].[Descs], 23) LIKE'));
+  assert.ok(!captured.sql.includes('[Missing]'));
+  await exportsObject.listRows('Sales_Invoice',{search:'abc',searchOn:['Missing']});
+  assert.ok(captured.sql.includes('WHERE 1 = 0'));
+  await exportsObject.listRows('Sales_Invoice',{});
+  assert.ok(!captured.sql.includes('@q'));
+  console.log('Passed record search: default fields, dates, account names, literal wildcards, filters, metadata validation and empty search.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -25,7 +25,7 @@ export default function SetupScreen({ config, onStatus }: Props) {
   const [selected, setSelected] = useState(-1);
   const [search, setSearch] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
+  const [showSearch, setShowSearch] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [labelMaps, setLabelMaps] = useState<Record<string, Record<string, string>>>({});
@@ -46,7 +46,6 @@ export default function SetupScreen({ config, onStatus }: Props) {
     setError(null);
     const qs = new URLSearchParams();
     if (search) qs.set("search", search);
-    if (config.searchOn?.length) qs.set("searchOn", config.searchOn.join(","));
     if (config.orderBy) qs.set("orderBy", config.orderBy);
     if (config.fixedFilter) {
       qs.set("filterCol", config.fixedFilter.column);

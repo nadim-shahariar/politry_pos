@@ -37,7 +37,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const [printOpen, setPrintOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
+  const [showSearch, setShowSearch] = useState(true);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const isCashCredit = config.headerTable === "Credit_Voucher_Cash";
@@ -90,7 +90,6 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     });
     if (search.trim()) {
       qs.set("search", search.trim());
-      qs.set("searchOn", (config.searchOn ?? [config.headerPk]).join(","));
     }
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
@@ -390,6 +389,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const headerGridCols: GridColumn[] = [
     { key: config.headerPk, label: "Doc No", width: 140 },
     { key: config.headerDateCol, label: "Date", format: "date", width: 100 },
+    ...(config.autoInvoiceNumber ? [{ key: "Acc_Cus_ID", label: "Customer", width: 180,
+      labelMap: Object.fromEntries((lookups.accountsReceivable ?? []).map((item) => [String(item.value), item.label])) }] : []),
     ...config.headerFields
       .filter((f) => f.type === "select")
       .slice(0, 2)
@@ -701,13 +702,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           style={{ width: config.recordPanelWidth ?? 320, flexShrink: 0 }}
         >
           <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
-            Records
+            Records — select a record, then Edit
           </span>
           {showSearch ? (
             <div className="flex items-end gap-1.5">
               <input
                 className="inp min-w-0 flex-1"
-                placeholder="Search…"
+                aria-label="Search saved records"
+                placeholder="Number, name, date, amount…"
                 value={searchDraft}
                 onChange={(e) => setSearchDraft(e.target.value)}
                 onKeyDown={(e) => {
