@@ -16,13 +16,17 @@ export async function GET(
   const searchOn = url.searchParams.get("searchOn")?.split(",").filter(Boolean);
   const orderBy = url.searchParams.get("orderBy") ?? undefined;
   const orderDir = url.searchParams.get("orderDir") === "desc" ? "desc" : "asc";
+  const dateCol = url.searchParams.get("dateCol");
+  const date = url.searchParams.get("date");
   const filterCol = url.searchParams.get("filterCol");
   const filterVal = url.searchParams.get("filterVal");
 
   try {
     const session = await requireApiSession();
     assertTableAccess(table, session, false);
+    if ((dateCol === null) !== (date === null)) throw new Error("Select a date and date column together.");
     const rows = await listRows(table, {
+      dateFilter: dateCol !== null && date !== null ? { column: dateCol, date } : undefined,
       search,
       searchOn,
       orderBy,

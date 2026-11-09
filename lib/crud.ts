@@ -38,6 +38,7 @@ export function coerceValue(col: ColumnMeta, raw: unknown): unknown {
 }
 
 export type ListOptions = {
+  dateFilter?: { column: string; date: string };
   search?: string;
   searchOn?: string[];
   orderBy?: string;
@@ -61,6 +62,17 @@ export async function listRows(
     if (!isValidIdentifier(opts.filter.column)) throw new Error("Invalid filter column");
     whereParts.push(`${ident(opts.filter.column)} = @fval`);
     params.fval = opts.filter.value;
+  }
+
+  if (opts.dateFilter) {
+    const { column, date } = opts.dateFilter;
+    const metaColumn = meta.columns.find((item) => item.name === column);
+    if (!metaColumn || !DATE_TYPES.has(metaColumn.dataType) || metaColumn.dataType === "time") throw new Error("Invalid date column.");
+    const start = new Date(`${date}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== date) throw new Error("Select a valid search date.");
+    params.dateFrom = start;
+    params.dateTo = new Date(start.getTime() + 86400000);
+    whereParts.push(`${ident(column)} >= @dateFrom AND ${ident(column)} < @dateTo`);
   }
 
   if (opts.search?.trim()) {

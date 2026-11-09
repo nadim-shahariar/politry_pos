@@ -224,7 +224,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
               <>
                 <div>{tr(r.Particular ?? "")}</div>
                 <div aria-hidden="true">&nbsp;</div>
-                <div>{tr("Qty")} : {amount(r.Qty)}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>{tr("Qty")} : {amount(r.Qty)}</div>
               </>
             ),
           },

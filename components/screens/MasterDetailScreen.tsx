@@ -38,7 +38,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const [printOpen, setPrintOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
-  const [showSearch, setShowSearch] = useState(true);
+  const dateSearchEnabled = config.autoInvoiceNumber || config.headerTable === "Credit_Voucher_Cash";
+  const [showSearch, setShowSearch] = useState(!dateSearchEnabled);
+  const [searchDate, setSearchDate] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const detailRequest = useRef(0);
@@ -86,15 +88,38 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     onStatusRef.current = onStatus;
   }, [onStatus]);
 
+  function changeSearchDate(date: string) {
+    if (savingRef.current) return;
+    if (mode !== "browse" && !window.confirm("Discard unsaved changes and search another date?")) return;
+    ++detailRequest.current;
+    selectedRecord.current = null;
+    setSelected(-1);
+    setOriginalKey(null);
+    setValues({});
+    setDetails([]);
+    setDetailsLoading(false);
+    setDetailsReady(false);
+    setMode("browse");
+    setSearch("");
+    setSearchDraft("");
+    setSearchDate(date);
+  }
+
   const load = useCallback(async () => {
     const request = ++listRequest.current;
     setLoading(true);
+    setHeaders([]);
     setError(null);
     const qs = new URLSearchParams({
       orderBy: config.initialDetailRow ? config.headerPk : config.headerDateCol,
       orderDir: "desc",
       top: "300",
     });
+    if (dateSearchEnabled && searchDate) {
+      qs.set("dateCol", config.headerDateCol);
+      qs.set("date", searchDate);
+      qs.set("top", "5000");
+    }
     if (search.trim()) {
       qs.set("search", search.trim());
     }
@@ -108,7 +133,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       onStatusRef.current?.(`${res.rows.length} record(s)`);
     } else setError(res.error);
     setLoading(false);
-  }, [config, search]);
+  }, [config, search, searchDate, dateSearchEnabled]);
 
   useEffect(() => {
     load();
@@ -410,8 +435,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     }
     if (!window.confirm("Delete this record and its lines?")) return;
     const keyValue = originalKey;
-    const res = isSalesReturn
-      ? await apiSend(`/api/documents/salesReturn`, "DELETE", { key: keyValue })
+    const documentKey = isSalesReturn ? "salesReturn" : config.autoInvoiceNumber ? "salesInvoice" : isCashCredit ? "creditVoucherCash" : null;
+    const res = documentKey
+      ? await apiSend(`/api/documents/${documentKey}`, "DELETE", { key: keyValue })
       : await (async () => {
           const deleted = await apiSend(`/api/data/${encodeURIComponent(config.detailTable)}/filter`, "DELETE", { column: config.detailFk, value: keyValue });
           if (!deleted.ok) return deleted;
@@ -564,7 +590,12 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           >
             Delete
           </button>
-          <button className="btn" onClick={() => setShowSearch((s) => !s)}>
+          <button className="btn" onClick={() => {
+            setShowSearch(true);
+            if (dateSearchEnabled && !searchDate) {
+              setSearchDate(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+            }
+          }}>
             Search
           </button>
         </div>
@@ -749,9 +780,23 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           style={{ width: config.recordPanelWidth ?? 320, flexShrink: 0 }}
         >
           <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
-            Records — select a record, then Edit
+            Records — select a record to Edit or Delete
           </span>
-          {showSearch ? (
+          {showSearch && dateSearchEnabled ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
+              <input id={`search-date-${config.headerTable}`} aria-label="Search records by date" type="date" className="inp" value={searchDate}
+                onChange={(event) => changeSearchDate(event.target.value)} />
+              <div className="flex flex-wrap gap-1.5">
+                <button className="btn btn-sm" disabled={loading || !searchDate} onClick={() => void load()}>Find</button>
+                <button className="btn btn-sm" onClick={() => changeSearchDate("")}>All dates</button>
+                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
+                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
+              </div>
+              <span className="text-[11px]">{loading ? "Loading records…" : `${headers.length} record(s)${searchDate ? ` on ${searchDate}` : " — recent records"}`}</span>
+            </div>
+          ) : null}
+          {showSearch && !dateSearchEnabled ? (
             <div className="flex items-end gap-1.5">
               <input
                 className="inp min-w-0 flex-1"

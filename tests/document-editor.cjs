@@ -36,6 +36,27 @@ function harness(config){
   const failed=harness(config);failed.find('DataGrid').props.onDoubleClick(0,a);failed.requests[0].resolve({ok:false,error:'Could not load lines'});await new Promise(setImmediate);failed.render();
   assert.equal(failed.find('button',p=>p.children==='Save').props.disabled,true);
  }
+ for(const kind of ['salesInvoice','creditVoucherCash']) {
+  const config=TRANSACTIONS[kind],h=harness(config);
+  assert.equal(h.find('input',p=>p.type==='date'&&p['aria-label']==='Search records by date'),undefined);
+  h.find('button',p=>p.children==='Search').props.onClick();h.render();
+  const picker=h.find('input',p=>p['aria-label']==='Search records by date');
+  assert.ok(picker);
+  picker.props.onChange({target:{value:'2026-11-09'}});h.render();
+  h.find('button',p=>p.children==='Find').props.onClick();
+  const url=new URL(h.requests[0].url,'http://localhost');
+  assert.equal(url.searchParams.get('date'),'2026-11-09');
+  assert.equal(url.searchParams.get('dateCol'),config.headerDateCol);
+  h.requests[0].resolve({ok:true,rows:[{[config.headerPk]:'FOUND'}]});await new Promise(setImmediate);h.render();
+  assert.equal(h.find('DataGrid').props.rows[0][config.headerPk],'FOUND');
+  h.find('DataGrid').props.onSelect(0,{[config.headerPk]:'FOUND',Acc_Cus_ID:1510001});h.render();
+  h.requests[1].resolve({ok:true,rows:[{Qty:1,Amount:20}]});await new Promise(setImmediate);h.render();
+  assert.equal(h.find('button',p=>p.children==='Edit').props.disabled,false);
+  await h.find('button',p=>p.children==='Delete').props.onClick();
+  assert.equal(h.sends[0].url,`/api/documents/${kind}`);
+  assert.equal(h.sends[0].method,'DELETE');
+  assert.equal(h.sends[0].body.key,'FOUND');
+ }
  const batch=harness(TRANSACTIONS.salesInvoice);
  const starting=batch.find('button',p=>p.children==='New').props.onClick();
  batch.requests[0].resolve({ok:true,invoiceId:'SI26-11-0001',manualNo:'1'});await starting;batch.render();

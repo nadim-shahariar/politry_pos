@@ -33,6 +33,12 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {co
   assert.ok(captured.sql.includes('[SearchDetail].[Amount]) LIKE @q'));
   assert.ok(captured.sql.includes('[SearchDetail].[Particulars] LIKE @q'));
   assert.ok(captured.sql.includes('[CreditAccount].[Fifth_Lvl] LIKE @q'));
+  await exportsObject.listRows('Sales_Invoice',{dateFilter:{column:'S_Inv_date',date:'2026-11-09'}});
+  assert.ok(captured.sql.includes('[S_Inv_date] >= @dateFrom AND [S_Inv_date] < @dateTo'));
+  assert.equal(captured.params.dateFrom.toISOString(),'2026-11-09T00:00:00.000Z');
+  assert.equal(captured.params.dateTo.toISOString(),'2026-11-10T00:00:00.000Z');
+  await assert.rejects(exportsObject.listRows('Sales_Invoice',{dateFilter:{column:'S_Inv_date',date:'2026-02-30'}}),/valid search date/);
+  await assert.rejects(exportsObject.listRows('Sales_Invoice',{dateFilter:{column:'G_Total',date:'2026-11-09'}}),/Invalid date column/);
   await exportsObject.listRows('Sales_Invoice',{});
   assert.ok(!captured.sql.includes('@q'));
   console.log('Passed record search: default fields, dates, account names, literal wildcards, filters, metadata validation and empty search.');
