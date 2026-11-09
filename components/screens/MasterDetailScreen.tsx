@@ -90,8 +90,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }, [onStatus]);
 
   function changeSearchDate(date: string) {
-    if (savingRef.current) return;
-    if (mode !== "browse" && !window.confirm("Discard unsaved changes and search another date?")) return;
+    if (savingRef.current) return false;
+    if (mode !== "browse" && !window.confirm("Discard unsaved changes and search another date?")) return false;
     ++detailRequest.current;
     selectedRecord.current = null;
     setSelected(-1);
@@ -104,6 +104,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setSearch("");
     setSearchDraft("");
     setSearchDate(date);
+    return true;
   }
 
   const load = useCallback(async () => {
@@ -123,6 +124,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     }
     if (search.trim()) {
       qs.set("search", search.trim());
+      if (config.autoInvoiceNumber) qs.set("searchOn", "S_Inv_ID,S_Inv_No_Manual");
     }
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
@@ -544,11 +546,22 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           </span>
           {showSearch && dateSearchEnabled ? (
             <div className="flex flex-col gap-1.5">
+              {config.autoInvoiceNumber ? (
+                <>
+                  <label className="lbl" htmlFor="search-invoice-number">Invoice No</label>
+                  <input id="search-invoice-number" aria-label="Search by invoice number" className="inp"
+                    placeholder="Invoice No / Manual No, e.g. SI26-11-0001" value={search}
+                    onChange={(event) => {
+                      if (changeSearchDate("")) setSearch(event.target.value);
+                    }} />
+                  <span className="text-[11px]">Invoice number searches across all dates. Select a date to search that day instead.</span>
+                </>
+              ) : null}
               <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
               <input id={`search-date-${config.headerTable}`} aria-label="Search records by date" autoFocus type="date" className="inp" value={searchDate}
                 onChange={(event) => changeSearchDate(event.target.value)} />
               <div className="flex flex-wrap gap-1.5">
-                <button className="btn btn-sm" disabled={loading || !searchDate} onClick={() => void load()}>Find</button>
+                <button className="btn btn-sm" disabled={loading || (!searchDate && !search.trim())} onClick={() => void load()}>Find</button>
                 <button className="btn btn-sm" onClick={() => changeSearchDate("")}>All dates</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
@@ -669,7 +682,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           </button>
           <button className="btn" onClick={() => {
             setShowSearch(true);
-            if (dateSearchEnabled && !searchDate) {
+            if (dateSearchEnabled && !searchDate && !search.trim()) {
               setSearchDate(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
             }
           }}>

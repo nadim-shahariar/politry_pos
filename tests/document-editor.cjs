@@ -65,6 +65,14 @@ function harness(config){
   assert.equal(h.find('section',p=>p.role==='dialog'),undefined);
   assert.ok(h.find('button',p=>p.children==='Save'));
  }
+ const invoiceSearch=harness(TRANSACTIONS.salesInvoice);
+ invoiceSearch.find('button',p=>p.children==='Search').props.onClick();invoiceSearch.render();
+ invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.onChange({target:{value:'SI26-11-0001'}});invoiceSearch.render();
+ invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
+ const searchUrl=new URL(invoiceSearch.requests[0].url,'http://localhost');
+ assert.equal(searchUrl.searchParams.get('search'),'SI26-11-0001');
+ assert.equal(searchUrl.searchParams.get('searchOn'),'S_Inv_ID,S_Inv_No_Manual');
+ assert.equal(searchUrl.searchParams.has('date'),false);
  const batch=harness(TRANSACTIONS.salesInvoice);
  const starting=batch.find('button',p=>p.children==='New').props.onClick();
  batch.requests[0].resolve({ok:true,invoiceId:'SI26-11-0001',manualNo:'1'});await starting;batch.render();
