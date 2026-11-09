@@ -210,7 +210,6 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             node: (
               <>
                 <div>{date(r.Voucher_Date)}</div>
-                <div aria-hidden="true">&nbsp;</div>
                 <div>{amount(r.Item_Rate)}</div>
               </>
             ),
@@ -219,8 +218,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             node: (
               <>
                 <div>{tr(r.Particular ?? "")}</div>
-                <div aria-hidden="true">&nbsp;</div>
-                <div style={{ fontSize: "var(--ledger-number-size, 14px)", fontWeight: 700, lineHeight: 1.4 }}>{tr("Qty")} : {amount(r.Qty)}</div>
+                <div style={{ fontSize: "var(--ledger-number-size, 14px)", fontWeight: 700, lineHeight: 1.1 }}>{tr("Qty")} : {amount(r.Qty)}</div>
               </>
             ),
           },
@@ -233,7 +231,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     }
 
     const cellStyle = (i: number, bold?: boolean): React.CSSProperties => ({
-      padding: "3px 4px",
+      padding: "1px 4px",
       textAlign: i >= 3 ? "center" : "left",
       fontWeight: bold ? 800 : 700,
       verticalAlign: i >= 3 ? "middle" : "top",
@@ -290,8 +288,8 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
               </tr>
             ))}
             <tr className="ledger-closing">
-              <td colSpan={3} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8 }}>{tr("Closing Balance")}</td>
-              <td colSpan={3} style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8, whiteSpace: "nowrap", overflowWrap: "normal" }}>{amount(running)}</td>
+              <td colSpan={3} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 2, paddingBottom: 2 }}>{tr("Closing Balance")}</td>
+              <td colSpan={3} style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 2, paddingBottom: 2, whiteSpace: "nowrap", overflowWrap: "normal" }}>{amount(running)}</td>
             </tr>
           </tbody>
         </table>

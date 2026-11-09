@@ -662,7 +662,7 @@ table.grid {
 }
 
 /* A real table allows long ledgers to paginate and repeats column headings. */
-.customer-ledger { color: #000; font-weight: 700; font-family: Arial, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif; line-height: 1.25; box-sizing: border-box; max-width: 148mm; margin: 0 auto; padding: 6mm; }
+.customer-ledger { color: #000; font-weight: 700; font-family: Arial, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif; line-height: 1.1; box-sizing: border-box; max-width: 148mm; margin: 0 auto; padding: 6mm; }
 .ledger-heading { position: relative; font-weight: 800; }
 .ledger-print-date { position: absolute; top: 5px; right: 0; white-space: nowrap; font-size: 9px; font-weight: 700; color: #000; }
 .customer-ledger-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10.5px; }
@@ -683,7 +683,7 @@ table.grid {
     --ledger-account-size: 15px;
     --ledger-closing-size: 16px;
     width: 100%; min-width: 0; max-width: 136mm;
-    padding: 0; font-size: 14px; line-height: 1.35;
+    padding: 0; font-size: 14px; line-height: 1.1;
   }
   #accinv-print-root .customer-ledger-table { font-size: 14px; }
   #accinv-print-root .customer-ledger-table thead { display: table-header-group; }
@@ -727,7 +727,7 @@ table.grid {
     --ledger-account-size: 16px;
     --ledger-company-size: 22px;
     width: 100%; min-width: 680px; max-width: 1100px;
-    padding: 20px; font-size: 14px; line-height: 1.5;
+    padding: 20px; font-size: 14px; line-height: 1.1;
   }
   .customer-ledger-table { font-size: 16px; }
   .ledger-print-date { font-size: 12px; }
