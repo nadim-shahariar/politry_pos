@@ -73,6 +73,20 @@ function harness(config){
  assert.equal(searchUrl.searchParams.get('search'),'SI26-11-0001');
  assert.equal(searchUrl.searchParams.get('searchOn'),'S_Inv_ID,S_Inv_No_Manual');
  assert.equal(searchUrl.searchParams.has('date'),false);
+ invoiceSearch.requests[0].resolve({ok:true,rows:[]});await new Promise(setImmediate);invoiceSearch.render();
+ invoiceSearch.find('input',p=>p['aria-label']==='Search records by date').props.onChange({target:{value:'2026-11-09'}});invoiceSearch.render();
+ assert.equal(invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.value,'SI26-11-0001');
+ invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
+ const combinedUrl=new URL(invoiceSearch.requests[1].url,'http://localhost');
+ assert.equal(combinedUrl.searchParams.get('date'),'2026-11-09');
+ assert.equal(combinedUrl.searchParams.get('search'),'SI26-11-0001');
+ invoiceSearch.requests[1].resolve({ok:true,rows:[]});await new Promise(setImmediate);invoiceSearch.render();
+ invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.onChange({target:{value:''}});invoiceSearch.render();
+ invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
+ const dateOnlyUrl=new URL(invoiceSearch.requests[2].url,'http://localhost');
+ assert.equal(dateOnlyUrl.searchParams.get('date'),'2026-11-09');
+ assert.equal(dateOnlyUrl.searchParams.has('search'),false);
+
  const batch=harness(TRANSACTIONS.salesInvoice);
  const starting=batch.find('button',p=>p.children==='New').props.onClick();
  batch.requests[0].resolve({ok:true,invoiceId:'SI26-11-0001',manualNo:'1'});await starting;batch.render();

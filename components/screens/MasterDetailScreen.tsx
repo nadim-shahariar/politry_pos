@@ -101,8 +101,6 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setDetailsLoading(false);
     setDetailsReady(false);
     setMode("browse");
-    setSearch("");
-    setSearchDraft("");
     setSearchDate(date);
     return true;
   }
@@ -552,9 +550,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                   <input id="search-invoice-number" aria-label="Search by invoice number" className="inp"
                     placeholder="Invoice No / Manual No, e.g. SI26-11-0001" value={search}
                     onChange={(event) => {
-                      if (changeSearchDate("")) setSearch(event.target.value);
+                      if (changeSearchDate(searchDate)) setSearch(event.target.value);
                     }} />
-                  <span className="text-[11px]">Invoice number searches across all dates. Select a date to search that day instead.</span>
+                  <span className="text-[11px]">Enter a date, an invoice number, or both. Leave the date empty to search all dates.</span>
                 </>
               ) : null}
               <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
@@ -682,7 +680,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           </button>
           <button className="btn" onClick={() => {
             setShowSearch(true);
-            if (dateSearchEnabled && !searchDate && !search.trim()) {
+            if (dateSearchEnabled && !config.autoInvoiceNumber && !searchDate && !search.trim()) {
               setSearchDate(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
             }
           }}>
