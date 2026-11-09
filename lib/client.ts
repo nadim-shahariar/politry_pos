@@ -46,12 +46,22 @@ export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<ApiR
   return requestJson<T>(url, { cache: "no-store", signal }, 30000, "The request timed out after 30 seconds. Check the connection and retry.");
 }
 
-export async function apiSend<T>(url: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<ApiResult<T>> {
-  return requestJson<T>(url, {
+// Share identical in-flight writes across every entry screen and shortcut.
+// Remove completed requests so intentional later edits and retries still work.
+const pendingWrites = new Map<string, Promise<unknown>>();
+export function apiSend<T>(url: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<ApiResult<T>> {
+  const serialized = body === undefined ? undefined : JSON.stringify(body);
+  const key = JSON.stringify([method, url, serialized]);
+  const pending = pendingWrites.get(key);
+  if (pending) return pending as Promise<ApiResult<T>>;
+  const operation = requestJson<T>(url, {
     method,
     headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }, 180000, "The save request timed out. Check whether the record was saved before trying again.");
+    body: serialized,
+  }, 180000, "The save request timed out. Check whether the record was saved before trying again.")
+    .finally(() => { pendingWrites.delete(key); });
+  pendingWrites.set(key, operation);
+  return operation;
 }
 
 const lookupCache = new Map<string, LookupItem[]>();
