@@ -701,3 +701,10 @@ table.grid {
   #accinv-print-root .sales-summary .overflow-x-auto { overflow: visible !important; }
   #accinv-print-root .sales-summary thead { display: table-header-group; }
 }
+
+@page daily-dashboard { size: A4 landscape; margin: 10mm; }
+@media print {
+  #accinv-print-root .daily-dashboard { page: daily-dashboard; }
+  #accinv-print-root .daily-dashboard .overflow-x-auto { overflow: visible !important; }
+  #accinv-print-root .daily-dashboard thead { display: table-header-group; }
+}

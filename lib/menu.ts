@@ -8,6 +8,7 @@ export type MenuNode = {
 
 /** Menu tree mirroring the Security_Menu table of the original AccinV Plus app. */
 export const MENU: MenuNode[] = [
+  { id: 132, caption: "Dashboard" },
   {
     id: 1,
     caption: "File",

@@ -43,6 +43,8 @@ custom(47, "finishedProduct", "Finished Product");
 report(48, "finishedProductReport", "Finished Product Report", ["date"]);
 report(49, "mixingInfo", "Finish Product Mixing Info");
 
+custom(132, "dailyDashboard", "Daily Dashboard", 1200, 760);
+
 /* Customer */
 custom(53, "salesTarget", "Sales Target");
 custom(54, "salesInvoice", "Sales Invoice");
