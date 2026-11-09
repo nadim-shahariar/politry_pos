@@ -239,12 +239,12 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     const cellStyle = (i: number, bold?: boolean): React.CSSProperties => ({
       padding: "3px 4px",
       textAlign: i >= 3 ? "right" : "left",
-      fontWeight: bold ? 700 : 400,
+      fontWeight: bold ? 800 : 700,
       verticalAlign: "top",
       overflowWrap: i >= 3 ? "normal" : "anywhere",
       whiteSpace: i >= 3 ? "nowrap" : "normal",
       fontVariantNumeric: "tabular-nums",
-      fontSize: i >= 3 ? 9.5 : undefined,
+      fontSize: i >= 3 ? "var(--ledger-number-size, 10.5px)" : undefined,
       paddingLeft: i >= 3 ? 2 : 4,
       paddingRight: i >= 3 ? 2 : 4,
     });
@@ -260,7 +260,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
                   fontWeight: 800,
                   paddingRight: i === 0 ? 112 : 0,
                   fontStyle: i === 0 ? "italic" : "normal",
-                  fontSize: i === 0 ? 18 : 11,
+                  fontSize: i === 0 ? "var(--ledger-company-size, 18px)" : "var(--ledger-info-size, 12px)",
                   color: "#111",
                 }}
               >
@@ -276,11 +276,11 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         <div style={{ marginTop: 10, textAlign: "left", fontSize: 15, fontWeight: 700, fontFamily: "monospace" }}>
           {tr("Customer Ledger")}
         </div>
-        <div style={{ marginTop: 6, fontSize: 11 }}>
+        <div style={{ marginTop: 6, fontSize: "var(--ledger-info-size, 12px)" }}>
           <strong>{tr("Period")} :</strong> {date(from)} {bangla ? "থেকে" : "To"} {date(to)}
         </div>
-        <div style={{ fontSize: 12, fontWeight: 800 }}>{bangla ? banglaAccounts[data.accountId] ?? tr(data.accountPath) : data.accountPath}</div>
-        <div style={{ fontSize: 11, marginBottom: 8 }}>{tr(data.customerLine)}</div>
+        <div style={{ fontSize: "var(--ledger-account-size, 13px)", fontWeight: 800 }}>{bangla ? banglaAccounts[data.accountId] ?? tr(data.accountPath) : data.accountPath}</div>
+        <div style={{ fontSize: "var(--ledger-info-size, 12px)", marginBottom: 8 }}>{tr(data.customerLine)}</div>
 
         <table className="customer-ledger-table">
           <colgroup>{COLS.map((col) => <col key={col.label} style={{ width: col.width }} />)}</colgroup>
@@ -295,8 +295,8 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             ))}
             <tr className="ledger-closing">
               <td />
-              <td colSpan={4} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: 12 }}>{tr("Closing Balance")}</td>
-              <td style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: 11 }}>{amount(running)}</td>
+              <td colSpan={4} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8 }}>{tr("Closing Balance")}</td>
+              <td style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8, whiteSpace: "normal", overflowWrap: "anywhere" }}>{amount(running)}</td>
             </tr>
           </tbody>
         </table>
@@ -309,9 +309,9 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
   /* ---------------- full-screen preview ---------------- */
   if (preview && data) {
     return (
-      <div className="flex h-full flex-col bg-[#eef4fa]">
+      <div className="ledger-preview flex h-full min-h-0 min-w-0 flex-col bg-[#eef4fa]">
         <div
-          className="print-hide flex items-center gap-2 border-b px-3 py-1.5"
+          className="print-hide flex flex-wrap items-center gap-2 border-b px-3 py-1.5"
           style={{ background: "linear-gradient(to bottom,#f7fbff,#e4eef9)", borderColor: "#8fb2d6" }}
         >
           <button data-print-shortcut title="Print (Alt+P)" className="btn btn-sm" onClick={() => printReport(printRef.current)}>
@@ -346,7 +346,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
 
   /* ---------------- criteria screen ---------------- */
   return (
-    <div className="flex h-full bg-[#eef4fa]">
+    <div className="ledger-criteria flex h-full min-h-0 min-w-0 bg-[#eef4fa]">
       <AccountPickerDialog
         open={pickerOpen}
         title="Select Customers for Separate Slips"
@@ -386,7 +386,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-4">
+      <main className="min-w-0 flex-1 overflow-auto p-4">
         <div
           className="mb-4 px-3 py-2 text-center text-[15px] font-semibold"
           style={{ color: "#075579", background: "linear-gradient(to bottom,#36c9db,#18abc5)" }}
@@ -395,7 +395,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         </div>
 
         <fieldset className="groupbox p-4">
-          <div className="grid grid-cols-[105px_1fr_32px] items-center gap-x-2 gap-y-3">
+          <div className="ledger-criteria-fields grid grid-cols-[105px_1fr_32px] items-center gap-x-2 gap-y-3">
             <label className="lbl text-right">Customers:</label>
             <input
               className="inp"
@@ -437,7 +437,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             </button>
 
             <label className="lbl text-right">Date From:</label>
-            <div className="col-span-2 grid grid-cols-[1fr_74px_1fr] items-center gap-2">
+            <div className="ledger-date-range col-span-2 grid grid-cols-[1fr_74px_1fr] items-center gap-2">
               <input type="date" className="inp" value={from} onChange={(e) => { setFrom(e.target.value); clearCriteria(); }} />
               <label className="lbl text-right">Date To:</label>
               <input type="date" className="inp" value={to} onChange={(e) => { setTo(e.target.value); clearCriteria(); }} />

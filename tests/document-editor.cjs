@@ -1,12 +1,12 @@
 // Exercise the real component callbacks without connecting to a database.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
-function load(file,deps){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>deps[n]??{},window:{confirm:()=>true,setTimeout:()=>0},URLSearchParams,Intl,Date});return exports;}
+function load(file,deps){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>deps[n]??{},document:{body:{}},window:{confirm:()=>true,setTimeout:()=>0},URLSearchParams,Intl,Date});return exports;}
 const {TRANSACTIONS}=load('lib/screens/transactions.ts',{});
 function harness(config){
  let state=[],cursor=0,tree;const requests=[],sends=[];
  const react={useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];},useRef:init=>{const i=cursor++;return state[i]??(state[i]={current:init});},useEffect:()=>{},useMemo:f=>f(),useCallback:f=>f};
  const jsx=(type,props)=>({type,props});
- const deps={'react':react,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/screens/transactions':{TRANSACTIONS},'@/lib/entryValidation':load('lib/entryValidation.ts',{}),'@/lib/salesInvoiceBatch':load('lib/salesInvoiceBatch.ts',{}),'@/lib/client':{formatCell:String,apiGet:url=>new Promise(resolve=>requests.push({url,resolve})),apiSend:async(url,method,body)=>{sends.push({url,method,body});return {ok:false,error:'Test stopped before persistence'};}},'@/lib/discounts':{getDiscountPercent:()=>0,getLineAmounts:()=>({discount:0})}};
+ const deps={'react':react,'react-dom':{createPortal:node=>node},'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/screens/transactions':{TRANSACTIONS},'@/lib/entryValidation':load('lib/entryValidation.ts',{}),'@/lib/salesInvoiceBatch':load('lib/salesInvoiceBatch.ts',{}),'@/lib/client':{formatCell:String,apiGet:url=>new Promise(resolve=>requests.push({url,resolve})),apiSend:async(url,method,body)=>{sends.push({url,method,body});return {ok:false,error:'Test stopped before persistence'};}},'@/lib/discounts':{getDiscountPercent:()=>0,getLineAmounts:()=>({discount:0})}};
  for(const name of ['DataGrid','FormField','LookupSelect','AccountPickerDialog'])deps[`../ui/${name}`]={default:name,__esModule:true};
  const Component=load('components/screens/MasterDetailScreen.tsx',deps).default;
  function render(){cursor=0;tree=Component({config});return tree;}
@@ -42,6 +42,7 @@ function harness(config){
   h.find('button',p=>p.children==='Search').props.onClick();h.render();
   const picker=h.find('input',p=>p['aria-label']==='Search records by date');
   assert.ok(picker);
+  assert.ok(h.find('section',p=>p.role==='dialog'&&p['aria-modal']==='true'));
   picker.props.onChange({target:{value:'2026-11-09'}});h.render();
   h.find('button',p=>p.children==='Find').props.onClick();
   const url=new URL(h.requests[0].url,'http://localhost');
@@ -56,6 +57,13 @@ function harness(config){
   assert.equal(h.sends[0].url,`/api/documents/${kind}`);
   assert.equal(h.sends[0].method,'DELETE');
   assert.equal(h.sends[0].body.key,'FOUND');
+  h.find('button',p=>p.children==='Close Search').props.onClick();h.render();
+  assert.equal(h.find('section',p=>p.role==='dialog'),undefined);
+  h.find('button',p=>p.children==='Search').props.onClick();h.render();
+  assert.ok(h.find('section',p=>p.role==='dialog'));
+  h.find('button',p=>p.children==='Edit').props.onClick();h.render();
+  assert.equal(h.find('section',p=>p.role==='dialog'),undefined);
+  assert.ok(h.find('button',p=>p.children==='Save'));
  }
  const batch=harness(TRANSACTIONS.salesInvoice);
  const starting=batch.find('button',p=>p.children==='New').props.onClick();

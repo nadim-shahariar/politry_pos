@@ -662,9 +662,9 @@ table.grid {
 }
 
 /* A real table allows long ledgers to paginate and repeats column headings. */
-.customer-ledger { color: #000; font-weight: 400; font-family: Arial, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif; line-height: 1.25; box-sizing: border-box; max-width: 148mm; margin: 0 auto; padding: 6mm; }
+.customer-ledger { color: #000; font-weight: 700; font-family: Arial, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif; line-height: 1.25; box-sizing: border-box; max-width: 148mm; margin: 0 auto; padding: 6mm; }
 .ledger-heading { position: relative; font-weight: 800; }
-.ledger-print-date { position: absolute; top: 5px; right: 0; white-space: nowrap; font-size: 9px; font-weight: 400; color: #000; }
+.ledger-print-date { position: absolute; top: 5px; right: 0; white-space: nowrap; font-size: 9px; font-weight: 700; color: #000; }
 .customer-ledger-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10.5px; }
 .customer-ledger-table th, .customer-ledger-table td { border-left: 1px solid #000; border-right: 1px solid #000; }
 .customer-ledger-table th { border-top: 1px solid #000; border-bottom: 1px solid #000; }
@@ -676,7 +676,7 @@ table.grid {
   margin: 6mm;
 }
 @media print {
-  #accinv-print-root .customer-ledger { page: customer-ledger; overflow: visible !important; max-height: none !important; color: #000 !important; font-weight: 400; }
+  #accinv-print-root .customer-ledger { page: customer-ledger; overflow: visible !important; max-height: none !important; color: #000 !important; font-weight: 700; }
   #accinv-print-root .customer-ledger-table thead { display: table-header-group; }
   #accinv-print-root .customer-ledger-table tr { break-inside: avoid; page-break-inside: avoid; }
 }
@@ -707,4 +707,37 @@ table.grid {
   #accinv-print-root .daily-dashboard { page: daily-dashboard; }
   #accinv-print-root .daily-dashboard .overflow-x-auto { overflow: visible !important; }
   #accinv-print-root .daily-dashboard thead { display: table-header-group; }
+}
+
+/* Larger ledger reading view; compact A5 sizing remains available for print. */
+@media screen {
+  .ledger-slips .customer-ledger {
+    --ledger-closing-size: 18px;
+    --ledger-number-size: 14px;
+    --ledger-info-size: 14px;
+    --ledger-account-size: 16px;
+    --ledger-company-size: 22px;
+    width: 100%; min-width: 680px; max-width: 1100px;
+    padding: 20px; font-size: 14px; line-height: 1.5;
+  }
+  .customer-ledger-table { font-size: 14px; }
+  .ledger-print-date { font-size: 12px; }
+  .ledger-criteria .lbl, .ledger-criteria .inp, .ledger-criteria .sel,
+  .ledger-criteria .btn, .ledger-preview .btn { font-size: 14px; }
+  .ledger-criteria .inp, .ledger-criteria .sel { min-width: 0; width: 100%; min-height: 36px; }
+  .ledger-preview .btn { min-height: 36px; white-space: normal; }
+}
+@media screen and (max-width: 640px) {
+  .ledger-criteria { flex-direction: column; overflow: auto; }
+  .ledger-criteria > aside { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 8px; padding: 10px; border-right: 0; }
+  .ledger-criteria > aside > .btn { width: auto; flex: 1; }
+  .ledger-criteria > aside > .h-7, .ledger-criteria > aside > .rounded-full { display: none; }
+  .ledger-criteria > aside > .mt-auto { margin-top: 0; width: auto; }
+  .ledger-criteria > main { flex: none; padding: 12px; overflow: visible; }
+  .ledger-criteria fieldset { padding: 12px; }
+  .ledger-criteria-fields { grid-template-columns: 76px minmax(0, 1fr) 32px; gap: 8px; }
+  .ledger-date-range { grid-template-columns: minmax(0, 1fr); }
+  .ledger-date-range .lbl { text-align: left; }
+  .ledger-preview > .print-hide { padding: 10px; }
+  .ledger-preview input { min-width: 0; }
 }

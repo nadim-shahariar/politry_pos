@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { TRANSACTIONS, type MasterDetailConfig } from "@/lib/screens/transactions";
 import type { FieldSpec } from "@/lib/screens";
 import { apiGet, apiSend, fetchLookup, formatCell, type LookupItem } from "@/lib/client";
@@ -264,6 +265,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       return next;
     });
     setMode("edit");
+    if (dateSearchEnabled) setShowSearch(false);
     setError(null);
     onStatus?.("Editing record");
   }
@@ -290,7 +292,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   function doSelect(index: number, row: Record<string, unknown>, edit = false) {
     if (savingRef.current) return;
     if (String(selectedRecord.current?.[config.headerPk]) === String(row[config.headerPk])) {
-      if (edit) setMode("edit");
+      if (edit) { setMode("edit"); if (dateSearchEnabled) setShowSearch(false); }
       return;
     }
     if (mode !== "browse" && !window.confirm("Discard unsaved changes and open this record?")) return;
@@ -301,6 +303,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setOriginalKey(row[config.headerPk]);
     setDetailSel(-1);
     setMode(edit || !config.sidebarEditActions ? "edit" : "browse");
+    if (edit && dateSearchEnabled) setShowSearch(false);
     loadDetails(row[config.headerPk], row.Acc_Cus_ID);
     onStatus?.(String(row[config.headerPk] ?? ""));
   }
@@ -531,8 +534,82 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     );
   }
 
+  const recordsPanel = (
+        <div
+          className={`${dateSearchEnabled && showSearch ? "min-h-0 flex-1" : "transaction-records"} flex min-w-0 flex-col gap-2`}
+          style={{ width: dateSearchEnabled && showSearch ? "100%" : config.recordPanelWidth ?? 320, flexShrink: 0 }}
+        >
+          <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
+            Records — select a record to Edit or Delete
+          </span>
+          {showSearch && dateSearchEnabled ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
+              <input id={`search-date-${config.headerTable}`} aria-label="Search records by date" autoFocus type="date" className="inp" value={searchDate}
+                onChange={(event) => changeSearchDate(event.target.value)} />
+              <div className="flex flex-wrap gap-1.5">
+                <button className="btn btn-sm" disabled={loading || !searchDate} onClick={() => void load()}>Find</button>
+                <button className="btn btn-sm" onClick={() => changeSearchDate("")}>All dates</button>
+                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
+                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
+              </div>
+              <span className="text-[11px]">{loading ? "Loading records…" : `${headers.length} record(s)${searchDate ? ` on ${searchDate}` : " — recent records"}`}</span>
+            </div>
+          ) : null}
+          {showSearch && !dateSearchEnabled ? (
+            <div className="flex items-end gap-1.5">
+              <input
+                className="inp min-w-0 flex-1"
+                aria-label="Search saved records"
+                placeholder="Number, name, date, amount…"
+                value={searchDraft}
+                onChange={(e) => setSearchDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") setSearch(searchDraft);
+                }}
+              />
+              <button className="btn btn-sm" onClick={() => setSearch(searchDraft)}>
+                Find
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setSearchDraft("");
+                  setSearch("");
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <DataGrid
+              columns={headerGridCols}
+              rows={headers}
+              selectedIndex={selected}
+              onSelect={doSelect}
+              onDoubleClick={(index, row) => doSelect(index, row, true)}
+              loading={loading}
+            />
+          </div>
+        </div>
+  );
+
   return (
     <div className="master-detail flex h-full min-h-0 min-w-0 flex-col">
+      {dateSearchEnabled && showSearch ? createPortal(
+        <div className="fixed inset-0 z-[4000] flex items-center justify-center bg-black/40 p-3" onKeyDown={(event) => { if (event.key === "Escape") setShowSearch(false); }}>
+          <section role="dialog" aria-modal="true" aria-label={`${config.title} — Search by date`}
+            className="flex h-[min(680px,90dvh)] w-full max-w-[1000px] min-w-0 flex-col gap-3 rounded border border-[#8fb2d6] bg-white p-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-semibold">{config.title} — Search by date</h2>
+              <button type="button" className="btn" onClick={() => setShowSearch(false)}>Close Search</button>
+            </div>
+            {recordsPanel}
+            {error ? <div role="alert" className="text-sm text-red-700">{error}</div> : null}
+          </section>
+        </div>, document.body
+      ) : null}
       <AccountPickerDialog
         open={pickerField !== null}
         title={pickerField?.picker?.title ?? "Chart of Accounts — Select an account"}
@@ -774,65 +851,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           ) : null}
         </div>
 
-        {/* header list */}
-        <div
-          className="transaction-records flex min-w-0 flex-col gap-2"
-          style={{ width: config.recordPanelWidth ?? 320, flexShrink: 0 }}
-        >
-          <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
-            Records — select a record to Edit or Delete
-          </span>
-          {showSearch && dateSearchEnabled ? (
-            <div className="flex flex-col gap-1.5">
-              <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
-              <input id={`search-date-${config.headerTable}`} aria-label="Search records by date" type="date" className="inp" value={searchDate}
-                onChange={(event) => changeSearchDate(event.target.value)} />
-              <div className="flex flex-wrap gap-1.5">
-                <button className="btn btn-sm" disabled={loading || !searchDate} onClick={() => void load()}>Find</button>
-                <button className="btn btn-sm" onClick={() => changeSearchDate("")}>All dates</button>
-                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
-                <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
-              </div>
-              <span className="text-[11px]">{loading ? "Loading records…" : `${headers.length} record(s)${searchDate ? ` on ${searchDate}` : " — recent records"}`}</span>
-            </div>
-          ) : null}
-          {showSearch && !dateSearchEnabled ? (
-            <div className="flex items-end gap-1.5">
-              <input
-                className="inp min-w-0 flex-1"
-                aria-label="Search saved records"
-                placeholder="Number, name, date, amount…"
-                value={searchDraft}
-                onChange={(e) => setSearchDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") setSearch(searchDraft);
-                }}
-              />
-              <button className="btn btn-sm" onClick={() => setSearch(searchDraft)}>
-                Find
-              </button>
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  setSearchDraft("");
-                  setSearch("");
-                }}
-              >
-                Clear
-              </button>
-            </div>
-          ) : null}
-          <div className="min-h-0 flex-1">
-            <DataGrid
-              columns={headerGridCols}
-              rows={headers}
-              selectedIndex={selected}
-              onSelect={doSelect}
-              onDoubleClick={(index, row) => doSelect(index, row, true)}
-              loading={loading}
-            />
-          </div>
-        </div>
+        {!(dateSearchEnabled && showSearch) ? recordsPanel : null}
       </div>
 
       <div className="px-3 pb-1 text-[11px]">
