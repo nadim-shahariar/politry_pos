@@ -1,6 +1,7 @@
 // Read-only comparison of invoice source data and its ledger postings.
 const { loadEnvConfig } = require('@next/env');
 const sql = require('mssql');
+const { auditInvoiceLedger } = require('./lib/invoice-ledger-audit.cjs');
 
 async function main() {
   const invoice = process.argv[2];
@@ -34,7 +35,7 @@ async function main() {
         is_disabled AS Disabled, OBJECT_DEFINITION(object_id) AS Definition
       FROM sys.triggers WHERE parent_id IN (OBJECT_ID('Sales_Invoice'), OBJECT_ID('Sales_Invoice_detail'));
     `);
-    console.log(JSON.stringify({ invoiceHeaders: result.recordsets[0], invoiceLines: result.recordsets[1], ledgerPostings: result.recordsets[2], salesTriggers: result.recordsets[3] }, null, 2));
+    console.log(JSON.stringify({ audit: auditInvoiceLedger(result.recordsets[0], result.recordsets[1], result.recordsets[2]), invoiceHeaders: result.recordsets[0], invoiceLines: result.recordsets[1], ledgerPostings: result.recordsets[2], salesTriggers: result.recordsets[3] }, null, 2));
     if (!result.recordsets[0].length) throw new Error('Invoice not found. Check the invoice or manual number.');
   } finally {
     await pool.close();

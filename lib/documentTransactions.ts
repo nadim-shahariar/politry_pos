@@ -89,6 +89,13 @@ function serialLimit(col: ColumnMeta): number {
   return col.precision && col.precision < 16 ? 10 ** col.precision - 1 : Number.MAX_SAFE_INTEGER;
 }
 
+async function clearSalesPostings(run: Run, key: unknown): Promise<void> {
+  // Legacy detail INSERT triggers append postings; deleting a detail does not
+  // remove them. Rebuild this voucher's accounting and stock postings on edit.
+  await run("DELETE FROM [dbo].[Ledger] WITH (TABLOCKX) WHERE [Voucher_ID] = @documentKey;", { documentKey: key });
+  await run("DELETE FROM [dbo].[Store_Ledger] WITH (TABLOCKX) WHERE [Voucher_ID] = @documentKey;", { documentKey: key });
+}
+
 async function transaction<T>(callback: (run: Run) => Promise<T>): Promise<T> {
   const tx = new sql.Transaction(await getPool());
   let committed = false;
@@ -208,6 +215,7 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     if (input.mode === "new") await insert(run, headerMeta, values);
     else await update(run, headerMeta, config.headerPk, key, values);
     await run(`DELETE FROM [dbo].${ident(config.detailTable)} WHERE ${ident(config.detailFk)} = @documentKey;`, { documentKey: key });
+    if (config.autoInvoiceNumber) await clearSalesPostings(run, key);
     const ordered = config.initialDetailRow ? [...details].reverse() : details;
     for (const row of ordered) {
       await insert(run, detailMeta, {
@@ -230,6 +238,7 @@ export async function deleteDocument(configKey: string, keyValue: unknown): Prom
     if (!rows.length) throw new Error("Document no longer exists.");
     await run(`SELECT COUNT_BIG(*) AS n FROM [dbo].${ident(config.detailTable)} WITH (TABLOCKX, HOLDLOCK);`);
     await run(`DELETE FROM [dbo].${ident(config.detailTable)} WHERE ${ident(config.detailFk)} = @documentKey;`, { documentKey: key });
+    if (config.autoInvoiceNumber) await clearSalesPostings(run, key);
     await run(`DELETE FROM [dbo].${ident(config.headerTable)} WHERE ${ident(config.headerPk)} = @documentKey;`, { documentKey: key });
   });
 }
