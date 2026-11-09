@@ -78,7 +78,7 @@ export async function GET(req: Request) {
        FROM Ledger
        WHERE (@account IS NULL OR Acc_Head_ID = @account)
          AND Voucher_Date < @from
-         AND (@item IS NULL OR Acc_Item_Sales_ID = @item)`,
+         AND (@item IS NULL OR Acc_Item_Sales_ID = @item) OPTION (RECOMPILE)`,
       { account, from, item }
     ) : [];
 
@@ -108,31 +108,39 @@ export async function GET(req: Request) {
          AND (@from IS NULL OR L.Voucher_Date >= @from)
          AND (@toExclusive IS NULL OR L.Voucher_Date < @toExclusive)
          AND (@item IS NULL OR L.Acc_Item_Sales_ID = @item)
-       ORDER BY L.Voucher_Date, L.Ledger_ID`,
+       ORDER BY L.Voucher_Date, L.Ledger_ID OPTION (RECOMPILE)`,
       { account, from, toExclusive, item }
     );
 
-    // Compare source invoices with customer postings without changing ledger history.
-    const postingChecks = await query<{
-      invoiceId: string; expectedAmount: number; postedAmount: number;
-      sourceLines: number; salePostingCount: number;
-    }>(`
-      SELECT H.S_Inv_ID AS invoiceId, D.expectedAmount, P.postedAmount,
-             D.sourceLines, C.salePostingCount
-      FROM Sales_Invoice H
-      CROSS APPLY (SELECT SUM(ISNULL(Qty,0)*ISNULL(Sales_Price,0)-ISNULL(Product_Discount,0)) AS expectedAmount,
-                   COUNT(*) AS sourceLines FROM Sales_Invoice_detail WHERE S_Inv_ID=H.S_Inv_ID) D
-      CROSS APPLY (SELECT SUM(ISNULL(DR,0)-ISNULL(CR,0)) AS postedAmount
-                   FROM Ledger WHERE Voucher_ID=H.S_Inv_ID AND Acc_Head_ID=H.Acc_Cus_ID) P
-      CROSS APPLY (SELECT COUNT(*) AS salePostingCount FROM Ledger
-                   WHERE Voucher_ID=H.S_Inv_ID AND Acc_Head_ID<>H.Acc_Cus_ID AND ISNULL(CR,0)>0) C
-      WHERE (@account IS NULL OR H.Acc_Cus_ID=@account) AND D.sourceLines>0
-        AND EXISTS (SELECT 1 FROM Ledger L WHERE L.Voucher_ID=H.S_Inv_ID AND L.Acc_Head_ID=H.Acc_Cus_ID
-          AND (@from IS NULL OR L.Voucher_Date>=@from)
-          AND (@toExclusive IS NULL OR L.Voucher_Date < @toExclusive)
-          AND (@item IS NULL OR L.Acc_Item_Sales_ID=@item))`,
-      { account, from, toExclusive, item }
-    );
+    // Audit only vouchers visible in this report. Group each source once,
+    // instead of running correlated ledger scans for every historical invoice.
+    const voucherIds = [...new Set(rows.map((row) => row.Voucher_ID).filter((id): id is string => Boolean(id)))];
+    const postingChecks: { invoiceId: string; expectedAmount: number; postedAmount: number; sourceLines: number; salePostingCount: number }[] = [];
+    for (let offset = 0; offset < voucherIds.length; offset += 500) {
+      const batch = voucherIds.slice(offset, offset + 500);
+      const auditParams = Object.fromEntries(batch.map((id, index) => [`auditInvoice${index}`, id]));
+      const checks = await query<(typeof postingChecks)[number]>(`
+        WITH SelectedInvoices AS (
+          SELECT S_Inv_ID, Acc_Cus_ID FROM Sales_Invoice
+          WHERE S_Inv_ID IN (${batch.map((_, index) => `CONVERT(varchar(100), @auditInvoice${index})`).join(",")})
+        ), SourceTotals AS (
+          SELECT D.S_Inv_ID,
+            SUM(ISNULL(D.Qty,0)*ISNULL(D.Sales_Price,0)-ISNULL(D.Product_Discount,0)) AS expectedAmount,
+            COUNT(*) AS sourceLines
+          FROM Sales_Invoice_detail D JOIN SelectedInvoices H ON H.S_Inv_ID=D.S_Inv_ID
+          GROUP BY D.S_Inv_ID
+        ), PostingTotals AS (
+          SELECT L.Voucher_ID,
+            SUM(CASE WHEN L.Acc_Head_ID=H.Acc_Cus_ID THEN ISNULL(L.DR,0)-ISNULL(L.CR,0) ELSE 0 END) AS postedAmount,
+            SUM(CASE WHEN L.Acc_Head_ID<>H.Acc_Cus_ID AND ISNULL(L.CR,0)>0 THEN 1 ELSE 0 END) AS salePostingCount
+          FROM Ledger L JOIN SelectedInvoices H ON H.S_Inv_ID=L.Voucher_ID
+          GROUP BY L.Voucher_ID
+        )
+        SELECT H.S_Inv_ID AS invoiceId, D.expectedAmount, P.postedAmount, D.sourceLines, P.salePostingCount
+        FROM SelectedInvoices H JOIN SourceTotals D ON D.S_Inv_ID=H.S_Inv_ID
+        JOIN PostingTotals P ON P.Voucher_ID=H.S_Inv_ID`, auditParams);
+      postingChecks.push(...checks);
+    }
     const postingWarnings = postingChecks.filter((check) =>
       Number(check.postedAmount) - Number(check.expectedAmount) > 0.005 &&
       Number(check.salePostingCount) > Number(check.sourceLines)

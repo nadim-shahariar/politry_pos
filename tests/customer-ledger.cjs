@@ -20,10 +20,10 @@ for (const query of ['from=2026-02-30', 'from=2026-11-09&to=2026-11-08', 'to=202
   assert.throws(() => parseLedgerCriteria(new URLSearchParams(query)));
 }
 const ledger = [
-  { Ledger_ID: 1, Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-10-31T12:00:00.000Z', DR: 100, CR: 0 },
-  { Ledger_ID: 2, Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120026, Voucher_Date: '2026-10-31T12:00:00.000Z', DR: 900, CR: 0 },
-  { Ledger_ID: 3, Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-11-08T23:59:59.000Z', DR: 40, CR: 0 },
-  { Ledger_ID: 4, Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-11-09T00:00:00.000Z', DR: 999, CR: 0 },
+  { Ledger_ID: 1, Voucher_ID: 'SI26-10-0001', Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-10-31T12:00:00.000Z', DR: 100, CR: 0 },
+  { Ledger_ID: 2, Voucher_ID: 'SI26-10-0002', Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120026, Voucher_Date: '2026-10-31T12:00:00.000Z', DR: 900, CR: 0 },
+  { Ledger_ID: 3, Voucher_ID: 'SI26-11-0401', Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-11-08T23:59:59.000Z', DR: 40, CR: 0 },
+  { Ledger_ID: 4, Voucher_ID: 'SI26-11-0402', Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-11-09T00:00:00.000Z', DR: 999, CR: 0 },
 ];
 let authenticated = true;
 let postingChecks = [];
@@ -37,7 +37,12 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   '@/lib/ledgerCriteria': { parseLedgerCriteria },
   '@/lib/db': { query: async (sql, params) => {
     calls.push({ sql, params });
-    if (sql.includes("AS salePostingCount")) return postingChecks;
+    if (sql.includes("AS salePostingCount")) {
+      assert.ok(sql.includes('WITH SelectedInvoices AS'));
+      assert.ok(!sql.includes('CROSS APPLY'));
+      assert.ok(Object.keys(params).every(key => key.startsWith('auditInvoice')));
+      return postingChecks;
+    }
     if (sql.includes('FROM Acc_Head A')) return [{ Acc_Head_ID: 1510001, First_Lvl: 'Example Customer', Type_Name: 'Accounts Receivable', Acc_Natuer: 1 }];
     if (sql.includes('FROM Customer')) return [{ Address: 'Example address' }];
     const scoped = ledger.filter((row) => (!params.account || row.Acc_Head_ID === params.account) && (!params.item || row.Acc_Item_Sales_ID === params.item));
@@ -56,6 +61,9 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   assert.equal(response.body.openingBalance, 100, 'Opening balance excludes other items.');
   assert.equal(response.body.rows.length, 1);
   assert.equal(response.body.rows[0].Ledger_ID, 3, 'Transactions late on the To date are included.');
+  const scopedAudit=calls.find(call=>call.sql.includes('WITH SelectedInvoices AS'));
+  assert.deepEqual(Object.values(scopedAudit.params),['SI26-11-0401'],'Audit must inspect only vouchers displayed in the report.');
+
   const before = calls.length;
   const allHistory = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001&item=5120025&to=2026-11-08'));
   assert.equal(allHistory.body.openingBalance, 0, 'No start date must not count history twice.');
@@ -69,6 +77,9 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   postingChecks = [{ invoiceId:'SI26-11-0401', expectedAmount:10633, postedAmount:10633, sourceLines:2, salePostingCount:2 }];
   const legitimate = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001'));
   assert.equal(legitimate.body.postingWarnings.length,0);
+  const beforeEmpty=calls.length;
+  await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001&from=2027-01-01&to=2027-01-02'));
+  assert.ok(!calls.slice(beforeEmpty).some(call=>call.sql.includes('WITH SelectedInvoices AS')),'An empty report must skip the posting audit.');
   const invalid = await GET(new Request('http://localhost/api/reports/customerLedger?from=2026-02-30'));
   assert.equal(invalid.status, 400);
   authenticated = false;
