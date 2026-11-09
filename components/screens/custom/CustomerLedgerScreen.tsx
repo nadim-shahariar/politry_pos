@@ -290,9 +290,8 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
               </tr>
             ))}
             <tr className="ledger-closing">
-              <td />
-              <td colSpan={4} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8 }}>{tr("Closing Balance")}</td>
-              <td style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8, whiteSpace: "normal", overflowWrap: "anywhere" }}>{amount(running)}</td>
+              <td colSpan={3} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8 }}>{tr("Closing Balance")}</td>
+              <td colSpan={3} style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 8, paddingBottom: 8, whiteSpace: "nowrap", overflowWrap: "normal" }}>{amount(running)}</td>
             </tr>
           </tbody>
         </table>
