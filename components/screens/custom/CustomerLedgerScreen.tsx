@@ -204,9 +204,6 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
                 <div>{r.Voucher_ID ?? ""}</div>
                 <div>{tr("Cheque No.")} {tr(r.ChequeNo ?? "")}</div>
                 <div>{tr("Item Rate")} :</div>
-                {r.ItemName ? (
-                  <div>{tr("Item Name")}: {tr(r.ItemName)}</div>
-                ) : null}
               </>
             ),
           },
