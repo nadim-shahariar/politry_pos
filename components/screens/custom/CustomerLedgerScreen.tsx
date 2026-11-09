@@ -23,6 +23,7 @@ type LedgerRow = {
 type LedgerResponse = {
   accountPath: string;
   customerLine: string;
+  postingWarnings?: { invoiceId: string; expectedAmount: number; postedAmount: number; extraAmount: number; sourceLines: number; salePostingCount: number }[];
   openingBalance: number;
   rows: LedgerRow[];
 };
@@ -196,6 +197,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         { text: amount(data.openingBalance), bold: true },
       ]);
       for (const r of data.rows) {
+        const postingWarning = data.postingWarnings?.find((warning) => warning.invoiceId === r.Voucher_ID);
         running += Number(r.DR || 0) - Number(r.CR || 0);
         rowsForRender.push([
           {
@@ -219,6 +221,10 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
               <>
                 <div>{tr(r.Particular ?? "")}</div>
                 <div style={{ fontSize: "var(--ledger-number-size, 14px)", fontWeight: 700, lineHeight: 1.1 }}>{tr("Qty")} : {amount(r.Qty)}</div>
+                {postingWarning ? <div className="ledger-posting-warning">
+                  Extra posting: {amount(postingWarning.extraAmount)}<br />
+                  Included in DR above; see warning below.
+                </div> : null}
               </>
             ),
           },
@@ -276,6 +282,13 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         <div style={{ fontSize: "var(--ledger-account-size, 13px)", fontWeight: 800 }}>{bangla ? banglaAccounts[data.accountId] ?? tr(data.accountPath) : data.accountPath}</div>
         <div style={{ fontSize: "var(--ledger-info-size, 12px)", marginBottom: 8 }}>{tr(data.customerLine)}</div>
 
+        {data.postingWarnings?.length ? <div role="alert" className="ledger-posting-warning" style={{ marginBottom: 6 }}>
+          {data.postingWarnings.map((warning) => <div key={warning.invoiceId}>
+            {warning.invoiceId}: {warning.sourceLines} invoice line(s), {warning.salePostingCount} sale credit postings.
+            Expected: {amount(warning.expectedAmount)}; posted DR: {amount(warning.postedAmount)};
+            extra: {amount(warning.extraAmount)}. Balance below includes this extra posting.
+          </div>)}
+        </div> : null}
         <table className="customer-ledger-table">
           <colgroup>{COLS.map((col) => <col key={col.label} style={{ width: col.width }} />)}</colgroup>
           <thead>

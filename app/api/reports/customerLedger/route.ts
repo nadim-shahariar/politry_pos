@@ -112,9 +112,41 @@ export async function GET(req: Request) {
       { account, from, toExclusive, item }
     );
 
+    // Compare source invoices with customer postings without changing ledger history.
+    const postingChecks = await query<{
+      invoiceId: string; expectedAmount: number; postedAmount: number;
+      sourceLines: number; salePostingCount: number;
+    }>(`
+      SELECT H.S_Inv_ID AS invoiceId, D.expectedAmount, P.postedAmount,
+             D.sourceLines, C.salePostingCount
+      FROM Sales_Invoice H
+      CROSS APPLY (SELECT SUM(ISNULL(Qty,0)*ISNULL(Sales_Price,0)-ISNULL(Product_Discount,0)) AS expectedAmount,
+                   COUNT(*) AS sourceLines FROM Sales_Invoice_detail WHERE S_Inv_ID=H.S_Inv_ID) D
+      CROSS APPLY (SELECT SUM(ISNULL(DR,0)-ISNULL(CR,0)) AS postedAmount
+                   FROM Ledger WHERE Voucher_ID=H.S_Inv_ID AND Acc_Head_ID=H.Acc_Cus_ID) P
+      CROSS APPLY (SELECT COUNT(*) AS salePostingCount FROM Ledger
+                   WHERE Voucher_ID=H.S_Inv_ID AND Acc_Head_ID<>H.Acc_Cus_ID AND ISNULL(CR,0)>0) C
+      WHERE (@account IS NULL OR H.Acc_Cus_ID=@account) AND D.sourceLines>0
+        AND EXISTS (SELECT 1 FROM Ledger L WHERE L.Voucher_ID=H.S_Inv_ID AND L.Acc_Head_ID=H.Acc_Cus_ID
+          AND (@from IS NULL OR L.Voucher_Date>=@from)
+          AND (@toExclusive IS NULL OR L.Voucher_Date < @toExclusive)
+          AND (@item IS NULL OR L.Acc_Item_Sales_ID=@item))`,
+      { account, from, toExclusive, item }
+    );
+    const postingWarnings = postingChecks.filter((check) =>
+      Number(check.postedAmount) - Number(check.expectedAmount) > 0.005 &&
+      Number(check.salePostingCount) > Number(check.sourceLines)
+    ).map((check) => ({
+      invoiceId: check.invoiceId, expectedAmount: Number(check.expectedAmount),
+      postedAmount: Number(check.postedAmount),
+      extraAmount: Math.round((Number(check.postedAmount) - Number(check.expectedAmount)) * 100) / 100,
+      sourceLines: Number(check.sourceLines), salePostingCount: Number(check.salePostingCount),
+    }));
+
     return NextResponse.json({
       ok: true,
       accountPath,
+      postingWarnings,
       customerLine,
       openingBalance: Number(opening[0]?.bal ?? 0),
       rows,

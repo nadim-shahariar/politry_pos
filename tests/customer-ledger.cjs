@@ -26,6 +26,7 @@ const ledger = [
   { Ledger_ID: 4, Acc_Head_ID: 1510001, Acc_Item_Sales_ID: 5120025, Voucher_Date: '2026-11-09T00:00:00.000Z', DR: 999, CR: 0 },
 ];
 let authenticated = true;
+let postingChecks = [];
 const calls = [];
 const { GET } = load('app/api/reports/customerLedger/route.ts', {
   'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
@@ -36,6 +37,7 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   '@/lib/ledgerCriteria': { parseLedgerCriteria },
   '@/lib/db': { query: async (sql, params) => {
     calls.push({ sql, params });
+    if (sql.includes("AS salePostingCount")) return postingChecks;
     if (sql.includes('FROM Acc_Head A')) return [{ Acc_Head_ID: 1510001, First_Lvl: 'Example Customer', Type_Name: 'Accounts Receivable', Acc_Natuer: 1 }];
     if (sql.includes('FROM Customer')) return [{ Address: 'Example address' }];
     const scoped = ledger.filter((row) => (!params.account || row.Acc_Head_ID === params.account) && (!params.item || row.Acc_Item_Sales_ID === params.item));
@@ -59,6 +61,14 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   assert.equal(allHistory.body.openingBalance, 0, 'No start date must not count history twice.');
   assert.equal(allHistory.body.rows.length, 2);
   assert.ok(!calls.slice(before).some((call) => call.sql.includes('AS bal')));
+  postingChecks = [{ invoiceId:'SI26-11-0401', expectedAmount:5316.5, postedAmount:10633, sourceLines:1, salePostingCount:2 }];
+  const duplicate = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001&from=2026-11-01&to=2026-11-08'));
+  assert.equal(duplicate.body.postingWarnings.length,1);
+  assert.equal(duplicate.body.postingWarnings[0].extraAmount,5316.5);
+  assert.equal(duplicate.body.postingWarnings[0].invoiceId,'SI26-11-0401');
+  postingChecks = [{ invoiceId:'SI26-11-0401', expectedAmount:10633, postedAmount:10633, sourceLines:2, salePostingCount:2 }];
+  const legitimate = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001'));
+  assert.equal(legitimate.body.postingWarnings.length,0);
   const invalid = await GET(new Request('http://localhost/api/reports/customerLedger?from=2026-02-30'));
   assert.equal(invalid.status, 400);
   authenticated = false;

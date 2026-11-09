@@ -750,3 +750,5 @@ table.grid {
   .ledger-preview > .print-hide { padding: 10px; }
   .ledger-preview input { min-width: 0; }
 }
+
+.ledger-posting-warning { border: 1px solid currentColor; padding: 3px; font-weight: 700; font-size: 12px; line-height: 1.2; overflow-wrap: anywhere; }
