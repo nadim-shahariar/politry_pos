@@ -202,8 +202,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             node: (
               <>
                 <div>{r.Voucher_ID ?? ""}</div>
-                <div>{tr("Cheque No.")} {tr(r.ChequeNo ?? "")}</div>
-                <div>{tr("Item Rate")} :</div>
+                {r.ChequeNo ? <div>{tr(r.ChequeNo)}</div> : null}
               </>
             ),
           },
@@ -235,9 +234,9 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
 
     const cellStyle = (i: number, bold?: boolean): React.CSSProperties => ({
       padding: "3px 4px",
-      textAlign: i >= 3 ? "right" : "left",
+      textAlign: i >= 3 ? "center" : "left",
       fontWeight: bold ? 800 : 700,
-      verticalAlign: "top",
+      verticalAlign: i >= 3 ? "middle" : "top",
       overflowWrap: i >= 3 ? "normal" : "anywhere",
       whiteSpace: i >= 3 ? "nowrap" : "normal",
       fontVariantNumeric: "tabular-nums",
