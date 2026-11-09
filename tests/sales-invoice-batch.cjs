@@ -28,7 +28,7 @@ for (const invalid of [
   { ...input, lines: Array(501).fill(line) },
 ]) assert.throws(() => validateSalesInvoiceBatch(invalid));
 
-async function runCase({ failDetail = false, authenticated = true, numbers = { sequence: 5, manual: 100 } } = {}) {
+async function runCase({ failDetail = false, authenticated = true, numbers = { sequence: 5, manual: 100 }, batchInput = input, failAt = 2 } = {}) {
   const calls = [];
   let commits = 0, rollbacks = 0, detailInserts = 0, began = false;
   class Transaction {
@@ -47,7 +47,7 @@ async function runCase({ failDetail = false, authenticated = true, numbers = { s
       if (text.startsWith('SELECT Address')) return { recordset: [{ Address: 'Example', Phone1: '123' }] };
       if (text.startsWith('INSERT INTO [Sales_Invoice_detail]')) {
         detailInserts++;
-        if (failDetail && detailInserts === 2) throw new Error('Simulated second detail failure');
+        if (failDetail && detailInserts === failAt) throw new Error('Simulated second detail failure');
       }
       return { recordset: [{}] };
     }
@@ -71,7 +71,7 @@ async function runCase({ failDetail = false, authenticated = true, numbers = { s
     '@/lib/accountTree': { ACCOUNTS_RECEIVABLE_TYPE_ID: 15 },
     '@/lib/salesInvoiceBatch': { validateSalesInvoiceBatch, groupInvoiceLines },
   });
-  const response = await POST({ json: async () => input });
+  const response = await POST({ json: async () => batchInput });
   return { response, calls, commits, rollbacks, began };
 }
 (async () => {
@@ -94,6 +94,22 @@ async function runCase({ failDetail = false, authenticated = true, numbers = { s
   assert.equal(details[2].params.p6, 210);
   assert.equal(details[0].params.p1, details[1].params.p1);
   assert.notEqual(details[0].params.p1, details[2].params.p1);
+  for (const count of [4, 10, 50, 500]) {
+    for (const mixedCustomers of [false, true]) {
+      const batchInput = { ...input, lines: Array.from({length:count}, (_,i)=>({...line,customerId:mixedCustomers ? 151001+i : 151001,qty:i+1})) };
+      const result = await runCase({batchInput});
+      assert.equal(result.response.status,200,`${count} lines, mixed=${mixedCustomers}`);
+      assert.equal(result.commits,1);
+      assert.equal(result.response.body.invoices.length,mixedCustomers ? count : 1);
+      const writes=result.calls.filter(c=>c.text.startsWith('INSERT INTO [Sales_Invoice_detail]'));
+      assert.equal(writes.length,count);
+      assert.equal(new Set(writes.map(c=>c.params.p2)).size,count);
+      assert.equal(result.response.body.invoices.reduce((sum,invoice)=>sum+invoice.total,0),count*(count+1)/2*line.price);
+    }
+  }
+  const fourthFailure=await runCase({batchInput:{...input,lines:Array(5).fill(line)},failDetail:true,failAt:4});
+  assert.equal(fourthFailure.response.status,400);
+  assert.equal(fourthFailure.commits,0);assert.equal(fourthFailure.rollbacks,1);
   const failure = await runCase({ failDetail: true });
   assert.equal(failure.response.status, 400);
   assert.equal(failure.commits, 0);

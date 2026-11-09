@@ -27,6 +27,12 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {co
   assert.ok(!captured.sql.includes('[Missing]'));
   await exportsObject.listRows('Sales_Invoice',{search:'abc',searchOn:['Missing']});
   assert.ok(captured.sql.includes('WHERE 1 = 0'));
+  await exportsObject.listRows('Credit_Voucher_Cash',{search:'Customer name'});
+  assert.ok(captured.sql.includes('[SearchDetail].[CC_Voucher_ID] = [Credit_Voucher_Cash].[CC_Voucher_ID]'));
+  assert.ok(captured.sql.includes('[CreditAccount].[Acc_Head_ID] = [SearchDetail].[Acc_Cr_ID]'));
+  assert.ok(captured.sql.includes('[SearchDetail].[Amount]) LIKE @q'));
+  assert.ok(captured.sql.includes('[SearchDetail].[Particulars] LIKE @q'));
+  assert.ok(captured.sql.includes('[CreditAccount].[Fifth_Lvl] LIKE @q'));
   await exportsObject.listRows('Sales_Invoice',{});
   assert.ok(!captured.sql.includes('@q'));
   console.log('Passed record search: default fields, dates, account names, literal wildcards, filters, metadata validation and empty search.');

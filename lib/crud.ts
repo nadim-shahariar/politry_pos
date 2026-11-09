@@ -82,6 +82,16 @@ export async function listRows(
         `[SearchAccount].[Acc_Head_ID] = ${ident(table)}.${ident(column.name)}`
       ).join(" OR ")}) AND (${names.map((name) => `[SearchAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}))`);
     }
+    if (table === "Credit_Voucher_Cash") {
+      matches.push(`EXISTS (SELECT 1 FROM [Credit_Voucher_Cash_Detail] AS [SearchDetail]
+        LEFT JOIN [Acc_Head] AS [CreditAccount] ON [CreditAccount].[Acc_Head_ID] = [SearchDetail].[Acc_Cr_ID]
+        WHERE [SearchDetail].[CC_Voucher_ID] = [Credit_Voucher_Cash].[CC_Voucher_ID] AND (
+          CONVERT(nvarchar(max), [SearchDetail].[Acc_Cr_ID]) LIKE @q ESCAPE '~' OR
+          CONVERT(nvarchar(max), [SearchDetail].[Amount]) LIKE @q ESCAPE '~' OR
+          [SearchDetail].[Particulars] LIKE @q ESCAPE '~' OR
+          ${["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"].map((name) => `[CreditAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}
+        ))`);
+    }
     whereParts.push(matches.length ? `(${matches.join(" OR ")})` : "1 = 0");
   }
 

@@ -1,0 +1,67 @@
+// Exercise the real component callbacks without connecting to a database.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
+function load(file,deps){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>deps[n]??{},window:{confirm:()=>true,setTimeout:()=>0},URLSearchParams,Intl,Date});return exports;}
+const {TRANSACTIONS}=load('lib/screens/transactions.ts',{});
+function harness(config){
+ let state=[],cursor=0,tree;const requests=[],sends=[];
+ const react={useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];},useRef:init=>{const i=cursor++;return state[i]??(state[i]={current:init});},useEffect:()=>{},useMemo:f=>f(),useCallback:f=>f};
+ const jsx=(type,props)=>({type,props});
+ const deps={'react':react,'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/screens/transactions':{TRANSACTIONS},'@/lib/entryValidation':load('lib/entryValidation.ts',{}),'@/lib/salesInvoiceBatch':load('lib/salesInvoiceBatch.ts',{}),'@/lib/client':{formatCell:String,apiGet:url=>new Promise(resolve=>requests.push({url,resolve})),apiSend:async(url,method,body)=>{sends.push({url,method,body});return {ok:false,error:'Test stopped before persistence'};}},'@/lib/discounts':{getDiscountPercent:()=>0,getLineAmounts:()=>({discount:0})}};
+ for(const name of ['DataGrid','FormField','LookupSelect','AccountPickerDialog'])deps[`../ui/${name}`]={default:name,__esModule:true};
+ const Component=load('components/screens/MasterDetailScreen.tsx',deps).default;
+ function render(){cursor=0;tree=Component({config});return tree;}
+ function nodes(node){if(!node||typeof node!=='object')return[];if(Array.isArray(node))return node.flatMap(n=>nodes(n));return[node,...nodes(typeof node.type==='function'?node.type(node.props):node.props?.children)];}
+ const find=(type,pred=()=>true)=>nodes(tree).find(n=>n.type===type&&pred(n.props));
+ const field=(col,index=0)=>nodes(nodes(tree).filter(n=>n.type==='td'&&n.props['data-field']===col)[index]).find(n=>n.type==='LookupSelect'||n.type==='input');
+ render();return{render,find,field,requests,sends};
+}
+(async()=>{
+ for(const kind of ['salesInvoice','creditVoucherCash']){
+  const config=TRANSACTIONS[kind],h=harness(config);
+  const a={[config.headerPk]:'A',Acc_Cus_ID:1510001},b={[config.headerPk]:'B',Acc_Cus_ID:1510002};
+  h.find('DataGrid').props.onDoubleClick(0,a);h.render();
+  assert.equal(h.find('button',p=>p.children==='Save').props.disabled,true);
+  h.find('DataGrid').props.onDoubleClick(1,b);h.render();
+  h.requests[1].resolve({ok:true,rows:[{Amount:20,Qty:2}]});await new Promise(setImmediate);h.render();
+  h.requests[0].resolve({ok:true,rows:[{Amount:999,Qty:999}]});await new Promise(setImmediate);h.render();
+  assert.equal(h.find('button',p=>p.children==='Save').props.disabled,false);
+  if(kind==='salesInvoice'){
+   const customer=h.find('LookupSelect',p=>p.kind==='accountsReceivable');
+   assert.equal(customer.props.disabled,false);customer.props.onChange(1510003);h.render();
+  }
+  await h.find('button',p=>p.children==='Save').props.onClick();h.render();
+  assert.equal(h.sends.length,1);assert.equal(h.sends[0].body.originalKey,'B');
+  assert.equal(h.sends[0].body.mode,'edit');assert.equal(h.sends[0].body.details[0].Qty,2);
+  if(kind==='salesInvoice'){assert.equal(h.sends[0].body.values.Acc_Cus_ID,1510003);assert.equal(h.sends[0].body.details[0].Acc_Cus_ID,1510003);}
+  const failed=harness(config);failed.find('DataGrid').props.onDoubleClick(0,a);failed.requests[0].resolve({ok:false,error:'Could not load lines'});await new Promise(setImmediate);failed.render();
+  assert.equal(failed.find('button',p=>p.children==='Save').props.disabled,true);
+ }
+ const batch=harness(TRANSACTIONS.salesInvoice);
+ const starting=batch.find('button',p=>p.children==='New').props.onClick();
+ batch.requests[0].resolve({ok:true,invoiceId:'SI26-11-0001',manualNo:'1'});await starting;batch.render();
+ for(let i=0;i<5;i++){
+  if(i){batch.find('button',p=>p.children==='+ Add Line').props.onClick();batch.render();}
+  for(const [col,value] of [['Acc_Cus_ID',1510001+i],['Qty',i+1],['Sales_Price',200]]){
+   const control=batch.field(col);control.props.onChange(control.type==='input'?{target:{value}}:value);batch.render();
+  }
+ }
+ // A completely untouched Add Line must not block the five completed lines.
+ batch.find('button',p=>p.children==='+ Add Line').props.onClick();batch.render();
+ await batch.find('button',p=>p.children==='Save').props.onClick();batch.render();
+ assert.equal(batch.sends.length,1);
+ assert.equal(batch.sends[0].url,'/api/sales-invoices/batch');
+ assert.equal(batch.sends[0].body.lines.length,5);
+ assert.equal(batch.sends[0].body.lines.reduce((sum,line)=>sum+line.qty,0),15);
+ // A partly entered row must still fail validation rather than silently disappear.
+ batch.field('Acc_Cus_ID').props.onChange(1510099);batch.render();
+ await batch.find('button',p=>p.children==='Save').props.onClick();
+ assert.equal(batch.sends.length,1);
+ // A delayed goods-price lookup must follow its row when Add Line prepends a new row.
+ batch.field('Acc_Item_Sales_ID',1).props.onChange(5120099);batch.render();
+ batch.find('button',p=>p.children==='+ Add Line').props.onClick();batch.render();
+ batch.requests[1].resolve({ok:true,row:{Sales_Price:350,Cost_Price:100}});
+ await new Promise(setImmediate);batch.render();
+ assert.equal(batch.field('Sales_Price',0).props.value,'');
+ assert.equal(batch.field('Sales_Price',2).props.value,'350');
+ console.log('Passed invoice/voucher edit selection, out-of-order line loading, failed-load save protection, existing-key saves, customer correction, five-line batch saves, blank drafts and delayed goods lookups.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

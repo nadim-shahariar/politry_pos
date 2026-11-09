@@ -180,6 +180,12 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     const existing = (await run(`SELECT ${ident(config.headerPk)} FROM [dbo].${ident(config.headerTable)} WITH (TABLOCKX, HOLDLOCK) WHERE ${ident(config.headerPk)} = @documentKey;`, { documentKey: key })).recordset;
     if (input.mode === "new" && existing.length) throw new Error("This document number already exists.");
     if (input.mode === "edit" && !existing.length) throw new Error("Document no longer exists. Reload the record list.");
+    if (config.autoInvoiceNumber) {
+      const account = Number(values.Acc_Cus_ID);
+      if (!Number.isSafeInteger(account) || account <= 0) throw new Error("Select an Accounts Receivable customer.");
+      const found = (await run("SELECT Acc_Head_ID FROM Acc_Head WHERE Acc_Head_ID = @account AND Acc_Type_ID = 15;", { account })).recordset;
+      if (!found.length) throw new Error("Customer must be an Accounts Receivable account.");
+    }
     if (config.headerTable === "Credit_Voucher_Cash") {
       for (const row of details) {
         const account = Number(row.Acc_Cr_ID);

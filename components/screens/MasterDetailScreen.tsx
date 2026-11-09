@@ -5,6 +5,7 @@ import { TRANSACTIONS, type MasterDetailConfig } from "@/lib/screens/transaction
 import type { FieldSpec } from "@/lib/screens";
 import { apiGet, apiSend, fetchLookup, formatCell, type LookupItem } from "@/lib/client";
 import type { AccountTreeNode } from "@/lib/accountTree";
+import { isMeaningfulLine } from "@/lib/entryValidation";
 import { validateSalesInvoiceBatch } from "@/lib/salesInvoiceBatch";
 import { getLineAmounts, getDiscountPercent } from "@/lib/discounts";
 import DataGrid, { type GridColumn } from "../ui/DataGrid";
@@ -40,6 +41,11 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const [showSearch, setShowSearch] = useState(true);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
+  const selectedRecord = useRef<Record<string, unknown> | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsReady, setDetailsReady] = useState(false);
   const isCashCredit = config.headerTable === "Credit_Voucher_Cash";
   const isSalesReturn = config.headerTable === "Sales_Return";
 
@@ -81,6 +87,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }, [onStatus]);
 
   const load = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
     setError(null);
     const qs = new URLSearchParams({
@@ -94,8 +101,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
     );
+    if (request !== listRequest.current) return;
     if (res.ok) {
       setHeaders(res.rows);
+      setSelected(res.rows.findIndex((row) => String(row[config.headerPk]) === String(selectedRecord.current?.[config.headerPk])));
       onStatusRef.current?.(`${res.rows.length} record(s)`);
     } else setError(res.error);
     setLoading(false);
@@ -122,9 +131,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }, [allFields]);
 
   async function loadDetails(key: unknown, customerId: unknown = values.Acc_Cus_ID) {
+    const request = ++detailRequest.current;
+    setDetailsLoading(true);
+    setDetailsReady(false);
+    setDetails([]);
     setDetailEdit(-1);
     if (key === null || key === undefined) {
       setDetails([]);
+      setDetailsLoading(false);
       return;
     }
     const qs = new URLSearchParams({
@@ -139,7 +153,11 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     const res = await apiGet<{ rows: DetailRow[] }>(
       `/api/data/${encodeURIComponent(config.detailTable)}?${qs.toString()}`
     );
-    setDetails(res.ok ? res.rows.map((row) => config.autoInvoiceNumber ? { ...row, Acc_Cus_ID: customerId } : row) : []);
+    if (request !== detailRequest.current) return;
+    setDetailsLoading(false);
+    setDetailsReady(res.ok);
+    if (res.ok) setDetails(res.rows.map((row) => config.autoInvoiceNumber ? { ...row, Acc_Cus_ID: customerId } : row));
+    else setError(res.error);
   }
 
   function flash(t: string) {
@@ -157,6 +175,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   async function doNew() {
+    ++detailRequest.current;
+    selectedRecord.current = null;
+    setDetailsLoading(false);
+    setDetailsReady(true);
     const blank: Record<string, unknown> = {};
     for (const f of config.headerFields) {
       if (f.defaultValue !== undefined) blank[f.col] = f.defaultValue;
@@ -199,6 +221,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function doEdit() {
+    if (detailsLoading || !detailsReady) return;
     if (!hasRecord) {
       setError("Select a record first.");
       return;
@@ -221,8 +244,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function cancelEdit() {
-    if (selected >= 0 && headers[selected]) {
-      const row = headers[selected];
+    if (selectedRecord.current) {
+      const row = selectedRecord.current;
       setValues({ ...row });
       setOriginalKey(row[config.headerPk]);
       setDetailSel(-1);
@@ -239,12 +262,20 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     onStatus?.("Ready");
   }
 
-  function doSelect(index: number, row: Record<string, unknown>) {
+  function doSelect(index: number, row: Record<string, unknown>, edit = false) {
+    if (savingRef.current) return;
+    if (String(selectedRecord.current?.[config.headerPk]) === String(row[config.headerPk])) {
+      if (edit) setMode("edit");
+      return;
+    }
+    if (mode !== "browse" && !window.confirm("Discard unsaved changes and open this record?")) return;
+    selectedRecord.current = { ...row };
+    setError(null);
     setSelected(index);
     setValues({ ...row });
     setOriginalKey(row[config.headerPk]);
     setDetailSel(-1);
-    setMode(config.sidebarEditActions ? "browse" : "edit");
+    setMode(edit || !config.sidebarEditActions ? "edit" : "browse");
     loadDetails(row[config.headerPk], row.Acc_Cus_ID);
     onStatus?.(String(row[config.headerPk] ?? ""));
   }
@@ -258,14 +289,21 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function updateDetail(index: number, col: string, v: unknown) {
-    setDetails((d) => d.map((row, i) => (i === index ? { ...row, [col]: v } : row)));
+    if (config.autoInvoiceNumber && mode === "edit" && col === "Acc_Cus_ID") {
+      setValues((current) => ({ ...current, Acc_Cus_ID: v }));
+      setDetails((rows) => rows.map((row) => ({ ...row, Acc_Cus_ID: v })));
+      return;
+    }
+    const updatedRow = { ...details[index], [col]: v };
+    const documentRequest = detailRequest.current;
+    setDetails((d) => d.map((row, i) => (i === index ? updatedRow : row)));
     if (config.autoInvoiceNumber && col === "Acc_Item_Sales_ID" && v) {
       const keys = encodeURIComponent(JSON.stringify({ Acc_Item_Sales_ID: Number(v) }));
       apiGet<{ row: Record<string, unknown> | null }>(`/api/data/Sales_Item/row?keys=${keys}`).then((res) => {
-        if (!res.ok || !res.row) return;
+        if (!res.ok || !res.row || documentRequest !== detailRequest.current) return;
         setDetails((current) =>
           current.map((row, i) =>
-            i === index
+            row === updatedRow
               ? {
                   ...row,
                   Sales_Price: res.row?.Sales_Price ?? row.Sales_Price,
@@ -303,6 +341,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   async function save() {
     setError(null);
     if (savingRef.current) return;
+    if (mode === "browse" || detailsLoading || !detailsReady) {
+      setError("Open a record and wait for its lines to load before saving.");
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
@@ -312,7 +354,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           date: values.S_Inv_date, employeeId: values.Acc_Emp_ID,
           transport: values.Transport_Name, comments: values.Descs,
           orderNo: values.Sales_Order_No, collectionDate: values.Collection_Date, posted: values.Posted,
-          lines: details.map((row) => ({ customerId: row.Acc_Cus_ID, storeId: row.Godown_ID,
+          lines: details.filter((row) => isMeaningfulLine(config.detailFields, row)).map((row) => ({ customerId: row.Acc_Cus_ID, storeId: row.Godown_ID,
             itemId: row.Acc_Item_Sales_ID, qty: row.Qty, price: row.Sales_Price,
             discount: getLineAmounts(row.Qty, row.Sales_Price, row.Product_Discount).discount, status: row.Status, particulars: row.Descs })),
         });
@@ -337,6 +379,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       onStatus?.("Saved");
 
       if (config.resetAfterSave) {
+        selectedRecord.current = null;
+        ++detailRequest.current;
+        setDetailsReady(false);
         setValues({});
         setOriginalKey(null);
         setSelected(-1);
@@ -377,6 +422,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       return;
     }
     flash("Deleted.");
+    selectedRecord.current = null;
+    ++detailRequest.current;
+    setDetailsReady(false);
     setValues({});
     setOriginalKey(null);
     setSelected(-1);
@@ -442,7 +490,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
             });
           }
         }}
-        disabled={config.sidebarEditActions && mode === "browse"}
+        disabled={(config.sidebarEditActions && mode === "browse") || detailsLoading || (mode === "edit" && f.col === config.headerPk)}
         onPick={f.picker ? () => setPickerField(f) : undefined}
         companion={
           companionCol
@@ -488,7 +536,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         <div className="transaction-actions flex w-[92px] shrink-0 flex-col gap-1.5">
           {config.sidebarEditActions && mode !== "browse" ? (
             <>
-              <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={save}>
+              <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving || detailsLoading || !detailsReady} onClick={save}>
                 Save
               </button>
               <button className="btn" onClick={cancelEdit} disabled={saving}>
@@ -503,7 +551,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <button
                 className="btn"
                 onClick={doEdit}
-                disabled={saving || (!hasRecord && !config.sidebarEditActions)}
+                disabled={saving || detailsLoading || !hasRecord || !detailsReady}
               >
                 Edit
               </button>
@@ -512,7 +560,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           <button
             className="btn"
             onClick={doDelete}
-            disabled={saving || (!hasRecord && !config.sidebarEditActions)}
+            disabled={saving || detailsLoading || !hasRecord || !detailsReady}
           >
             Delete
           </button>
@@ -579,14 +627,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <button
                 className="btn btn-sm"
                 onClick={addDetailRow}
-                disabled={config.sidebarEditActions && mode === "browse"}
+                disabled={detailsLoading || (config.sidebarEditActions && mode === "browse")}
               >
                 + Add Line
               </button>
               <button
                 className="btn btn-sm"
                 onClick={() => detailSel >= 0 && removeDetailRow(detailSel)}
-                disabled={detailSel < 0 || (config.sidebarEditActions && mode === "browse")}
+                disabled={detailsLoading || detailSel < 0 || (config.sidebarEditActions && mode === "browse")}
               >
                 Remove Line
               </button>
@@ -633,7 +681,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                       }
                       style={{ textAlign: "center", padding: 12, color: "#6a7b8a" }}
                     >
-                      No lines. Use “+ Add Line”.
+                      {detailsLoading ? "Loading document lines…" : "No lines. Use + Add Line."}
                     </td>
                   </tr>
                 ) : (
@@ -663,8 +711,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                               value={config.autoInvoiceNumber && f.col === "Product_Discount" ? getDiscountPercent(row.Qty, row.Sales_Price, row.Product_Discount) : row[f.col]}
                               options={f.lookup ? lookups[f.lookup] : undefined}
                               disabled={
-                                (config.sidebarEditActions && mode === "browse") ||
-                                (config.autoInvoiceNumber && mode === "edit" && f.col === "Acc_Cus_ID")
+                                (config.sidebarEditActions && mode === "browse") || detailsLoading
                               }
                               onChange={(v) => updateDetail(i, f.col, config.autoInvoiceNumber && f.col === "Product_Discount" && v !== "" ? `${v}%` : v)}
                             />
@@ -736,7 +783,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               rows={headers}
               selectedIndex={selected}
               onSelect={doSelect}
-              onDoubleClick={doSelect}
+              onDoubleClick={(index, row) => doSelect(index, row, true)}
               loading={loading}
             />
           </div>
@@ -759,6 +806,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         <button
           className="btn"
           onClick={() => {
+            ++detailRequest.current;
+            selectedRecord.current = null;
+            setDetailsLoading(false);
+            setDetailsReady(false);
             setMode("browse");
             setValues({});
             setOriginalKey(null);
@@ -776,7 +827,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         ) : null}
         {!config.sidebarEditActions ? (
           <>
-            <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving} onClick={save}>
+            <button data-save-shortcut title="Save (Alt+S)" className="btn btn-primary" disabled={saving || detailsLoading || !detailsReady} onClick={save}>
               Save
             </button>
             <button className="btn" onClick={() => save().then((saved) => { if (saved) void doNew(); })}>
