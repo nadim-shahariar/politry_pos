@@ -713,14 +713,14 @@ table.grid {
 @media screen {
   .ledger-slips .customer-ledger {
     --ledger-closing-size: 18px;
-    --ledger-number-size: 14px;
+    --ledger-number-size: 16px;
     --ledger-info-size: 14px;
     --ledger-account-size: 16px;
     --ledger-company-size: 22px;
     width: 100%; min-width: 680px; max-width: 1100px;
     padding: 20px; font-size: 14px; line-height: 1.5;
   }
-  .customer-ledger-table { font-size: 14px; }
+  .customer-ledger-table { font-size: 16px; }
   .ledger-print-date { font-size: 12px; }
   .ledger-criteria .lbl, .ledger-criteria .inp, .ledger-criteria .sel,
   .ledger-criteria .btn, .ledger-preview .btn { font-size: 14px; }
