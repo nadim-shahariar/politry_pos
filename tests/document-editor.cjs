@@ -131,5 +131,26 @@ function harness(config,sendHandler){
   assert.equal(h.find('DataGrid').props.selectedIndex,-1);
   assert.equal(h.find('button',p=>p.children==='Delete').props.disabled,true);
  }
+ for(const kind of ['salesInvoice','creditVoucherCash']) {
+  const h=harness(TRANSACTIONS[kind]),column=kind==='salesInvoice'?'Qty':'Amount';
+  const opening=h.find('button',p=>p.children==='New').props.onClick();
+  h.requests[0].resolve({ok:true,invoiceId:'SI26-11-0500',manualNo:'500',voucherNo:'CC0500'});
+  await opening;h.render();
+  h.field(column).props.onChange({target:{value:'12'}});h.render();
+  let prevented=0,stopped=0;
+  const event={key:'Enter',target:{tagName:'INPUT'},nativeEvent:{isComposing:false},preventDefault(){prevented++;},stopPropagation(){stopped++;}};
+  for(const override of [{repeat:true},{shiftKey:true},{nativeEvent:{isComposing:true}},{target:{tagName:'SELECT'}},{target:{tagName:'TEXTAREA'}},{key:'Tab'}]){
+   h.find('tr',p=>p.onKeyDown).props.onKeyDown({...event,...override});h.render();
+   assert.equal(h.field(column,1),undefined,'Only plain Enter in an editable input may add a line.');
+  }
+  h.find('tr',p=>p.onKeyDown).props.onKeyDown(event);h.render();
+  assert.equal(prevented,1);assert.equal(stopped,1);
+  assert.equal(h.field(column,0).props.value,'');
+  assert.equal(h.field(column,1).props.value,'12','Keep the existing line when prepending a new one.');
+  assert.equal(h.sends.length,0,'Enter adds a draft line without saving/posting the document.');
+  let focused=0,scrolled=0;
+  h.find('tr',p=>p.onKeyDown).props.ref({querySelector:()=>({focus(){focused++;}}),scrollIntoView(){scrolled++;}});
+  assert.equal(focused,1);assert.equal(scrolled,1);
+ }
  console.log('Passed invoice/voucher edit selection, out-of-order line loading, failed-load save protection, existing-key saves, customer correction, five-line batch saves, blank drafts and delayed goods lookups.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { TRANSACTIONS, type MasterDetailConfig } from "@/lib/screens/transactions";
 import type { FieldSpec } from "@/lib/screens";
@@ -44,6 +44,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const [searchDate, setSearchDate] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const focusNewLine = useRef(false);
   const detailRequest = useRef(0);
   const listRequest = useRef(0);
   const selectedRecord = useRef<Record<string, unknown> | null>(null);
@@ -320,11 +321,25 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function addDetailRow() {
+    if (savingRef.current || detailsLoading || (config.sidebarEditActions && mode === "browse")) return;
+    focusNewLine.current = true;
     const blank = makeDetailRow();
     const newIndex = config.initialDetailRow ? 0 : details.length;
     setDetails((d) => (config.initialDetailRow ? [blank, ...d] : [...d, blank]));
     setDetailSel(newIndex);
     setDetailEdit(newIndex);
+  }
+
+  function onLineEnter(event: KeyboardEvent<HTMLTableRowElement>) {
+    if ((!config.autoInvoiceNumber && !isCashCredit) || event.key !== "Enter" ||
+        event.defaultPrevented || event.repeat || event.nativeEvent.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        savingRef.current || detailsLoading || !detailsReady || mode === "browse") return;
+    // Native selects need Enter to choose an account/goods; textareas keep newlines.
+    if ((event.target as HTMLElement).tagName !== "INPUT") return;
+    event.preventDefault();
+    event.stopPropagation();
+    addDetailRow();
   }
 
   function updateDetail(index: number, col: string, v: unknown) {
@@ -842,6 +857,13 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                   details.map((row, i) => (
                     <tr
                       key={i}
+                      onKeyDown={onLineEnter}
+                      ref={(node) => {
+                        if (!node || !focusNewLine.current || i !== detailSel) return;
+                        focusNewLine.current = false;
+                        node.querySelector<HTMLElement>("select:not([disabled]), input:not([disabled]), textarea:not([disabled])")?.focus();
+                        node.scrollIntoView({ block: "nearest", inline: "nearest" });
+                      }}
                       className={detailSel === i ? "selected" : ""}
                       onClick={() => setDetailSel(i)}
                       onDoubleClick={() => {
