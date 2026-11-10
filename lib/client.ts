@@ -7,7 +7,9 @@ export type ApiResult<T> =
 async function handle<T>(res: Response): Promise<ApiResult<T>> {
   let json: unknown;
   try { json = await res.json(); }
-  catch { return { ok: false, error: `Invalid server response (HTTP ${res.status}).` }; }
+  catch { return { ok: false, error: res.status === 404
+    ? "The server endpoint was not found (HTTP 404). Restart the server with the latest build, then reload this page."
+    : `Invalid server response (HTTP ${res.status}).` }; }
   if (!json || typeof json !== "object" || !("ok" in json) || typeof json.ok !== "boolean") {
     return { ok: false, error: "Invalid server response." };
   }

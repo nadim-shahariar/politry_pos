@@ -75,3 +75,31 @@ export function groupInvoiceLines(lines: SalesInvoiceLine[]): Map<number, SalesI
   for (const line of lines) groups.set(line.customerId, [...(groups.get(line.customerId) ?? []), line]);
   return groups;
 }
+
+/** Legacy databases key details by invoice/item/store/status rather than line number. */
+export function planInvoiceGroups(lines: SalesInvoiceLine[], primaryKey: readonly string[] = []): [number, SalesInvoiceLine[]][] {
+  const fields: Record<string, keyof SalesInvoiceLine> = {
+    Acc_Item_Sales_ID: "itemId", Godown_ID: "storeId", Status: "status",
+  };
+  const detailKey = primaryKey.filter((column) => column !== "S_Inv_ID");
+  // A serial or identity key already distinguishes repeated product lines.
+  const legacy = detailKey.length > 0 && detailKey.every((column) => column in fields);
+  if (!legacy) return [...groupInvoiceLines(lines)];
+  const result: [number, SalesInvoiceLine[]][] = [];
+  for (const [customerId, customerLines] of groupInvoiceLines(lines)) {
+    const buckets: { keys: Set<string>; lines: SalesInvoiceLine[] }[] = [];
+    for (const line of customerLines) {
+      // SQL Server's usual collation ignores case and trailing spaces.
+      const key = JSON.stringify(detailKey.map((column) => {
+        const value = line[fields[column]];
+        return typeof value === "string" ? value.trimEnd().toLowerCase() : value;
+      }));
+      let bucket = buckets.find((candidate) => !candidate.keys.has(key));
+      if (!bucket) { bucket = { keys: new Set(), lines: [] }; buckets.push(bucket); }
+      bucket.keys.add(key);
+      bucket.lines.push(line);
+    }
+    result.push(...buckets.map((bucket): [number, SalesInvoiceLine[]] => [customerId, bucket.lines]));
+  }
+  return result;
+}

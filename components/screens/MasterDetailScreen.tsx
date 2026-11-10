@@ -105,24 +105,24 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     return true;
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (recent = false) => {
     const request = ++listRequest.current;
     setLoading(true);
     setHeaders([]);
     setError(null);
+    if (recent) { setSearch(""); setSearchDraft(""); setSearchDate(""); }
     const qs = new URLSearchParams({
-      orderBy: config.initialDetailRow ? config.headerPk : config.headerDateCol,
+      orderBy: config.headerDateCol,
       orderDir: "desc",
       top: "300",
     });
-    if (dateSearchEnabled && searchDate) {
+    if (!recent && dateSearchEnabled && searchDate) {
       qs.set("dateCol", config.headerDateCol);
       qs.set("date", searchDate);
       qs.set("top", "5000");
     }
-    if (search.trim()) {
+    if (!recent && search.trim()) {
       qs.set("search", search.trim());
-      if (config.autoInvoiceNumber) qs.set("searchOn", "S_Inv_ID,S_Inv_No_Manual");
     }
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
@@ -137,7 +137,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }, [config, search, searchDate, dateSearchEnabled]);
 
   useEffect(() => {
-    load();
+    const timer = window.setTimeout(() => void load(), search.trim() ? 350 : 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   useEffect(() => {
@@ -201,6 +202,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   async function doNew() {
+    if (savingRef.current) return;
     ++detailRequest.current;
     selectedRecord.current = null;
     setDetailsLoading(false);
@@ -247,6 +249,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function doEdit() {
+    if (savingRef.current) return;
     if (detailsLoading || !detailsReady) return;
     if (!hasRecord) {
       setError("Select a record first.");
@@ -271,6 +274,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   function cancelEdit() {
+    if (savingRef.current) return;
     if (selectedRecord.current) {
       const row = selectedRecord.current;
       setValues({ ...row });
@@ -416,7 +420,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
         setDetails([]);
         setDetailSel(-1);
         setMode("browse");
-        await load();
+        await load(true);
         return;
       }
 
@@ -432,34 +436,45 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   }
 
   async function doDelete() {
+    if (savingRef.current) return;
     if (selected < 0 && originalKey === null) {
       setError("Select a record first.");
       return;
     }
     if (!window.confirm("Delete this record and its lines?")) return;
-    const keyValue = originalKey;
-    const documentKey = isSalesReturn ? "salesReturn" : config.autoInvoiceNumber ? "salesInvoice" : isCashCredit ? "creditVoucherCash" : null;
-    const res = documentKey
-      ? await apiSend(`/api/documents/${documentKey}`, "DELETE", { key: keyValue })
-      : await (async () => {
-          const deleted = await apiSend(`/api/data/${encodeURIComponent(config.detailTable)}/filter`, "DELETE", { column: config.detailFk, value: keyValue });
-          if (!deleted.ok) return deleted;
-          return apiSend(`/api/data/${encodeURIComponent(config.headerTable)}/row`, "DELETE", { keys: { [config.headerPk]: keyValue } });
-        })();
-    if (!res.ok) {
-      setError(res.error);
-      return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const keyValue = originalKey;
+      const documentKey = isSalesReturn ? "salesReturn" : config.autoInvoiceNumber ? "salesInvoice" : isCashCredit ? "creditVoucherCash" : null;
+      const res = documentKey
+        ? await apiSend(`/api/documents/${documentKey}`, "DELETE", { key: keyValue })
+        : await (async () => {
+            const deleted = await apiSend(`/api/data/${encodeURIComponent(config.detailTable)}/filter`, "DELETE", { column: config.detailFk, value: keyValue });
+            if (!deleted.ok) return deleted;
+            return apiSend(`/api/data/${encodeURIComponent(config.headerTable)}/row`, "DELETE", { keys: { [config.headerPk]: keyValue } });
+          })();
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      flash("Deleted.");
+      selectedRecord.current = null;
+      ++detailRequest.current;
+      setDetailsReady(false);
+      setValues({});
+      setOriginalKey(null);
+      setSelected(-1);
+      setDetails([]);
+      setMode("browse");
+      await load();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to delete document.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    flash("Deleted.");
-    selectedRecord.current = null;
-    ++detailRequest.current;
-    setDetailsReady(false);
-    setValues({});
-    setOriginalKey(null);
-    setSelected(-1);
-    setDetails([]);
-    setMode("browse");
-    await load();
   }
 
   const hasRecord = selected >= 0 || originalKey !== null;
@@ -519,7 +534,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
             });
           }
         }}
-        disabled={(config.sidebarEditActions && mode === "browse") || detailsLoading || (mode === "edit" && f.col === config.headerPk)}
+        disabled={saving || (config.sidebarEditActions && mode === "browse") || detailsLoading || (mode === "edit" && f.col === config.headerPk)}
         onPick={f.picker ? () => setPickerField(f) : undefined}
         companion={
           companionCol
@@ -537,22 +552,37 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const recordsPanel = (
         <div
           className={`${dateSearchEnabled && showSearch ? "min-h-0 flex-1" : "transaction-records"} flex min-w-0 flex-col gap-2`}
-          style={{ width: dateSearchEnabled && showSearch ? "100%" : config.recordPanelWidth ?? 320, flexShrink: 0 }}
+          style={{ width: dateSearchEnabled && showSearch ? "100%" : dateSearchEnabled ? 320 : config.recordPanelWidth ?? 320, flexShrink: 0 }}
         >
           <span className="text-[12px] font-semibold" style={{ color: "#20527d" }}>
-            Records — select a record to Edit or Delete
+            {search.trim() || searchDate ? "Search results" : "Recent records"} — click to open
           </span>
+          {dateSearchEnabled && !showSearch ? <>
+            <div className="flex gap-1">
+              <input className="inp min-w-0 flex-1" aria-label="Search recent records"
+                placeholder="No, customer, amount…" value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Enter" && changeSearchDate("")) setSearch(searchDraft); }} />
+              <button className="btn btn-sm" disabled={saving} onClick={() => { if (changeSearchDate("")) setSearch(searchDraft); }}>Find</button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
+              <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
+              <button className="btn btn-sm" disabled={saving} onClick={() => { if (changeSearchDate("")) void load(true); }}>Recent / Refresh</button>
+            </div>
+            <span className="text-[11px]">{loading ? "Loading…" : `${headers.length} record(s)`}. Double-click to edit.</span>
+          </> : null}
           {showSearch && dateSearchEnabled ? (
             <div className="flex flex-col gap-1.5">
-              {config.autoInvoiceNumber ? (
+              {dateSearchEnabled ? (
                 <>
-                  <label className="lbl" htmlFor="search-invoice-number">Invoice No</label>
-                  <input id="search-invoice-number" aria-label="Search by invoice number" className="inp"
-                    placeholder="Invoice No / Manual No, e.g. SI26-11-0001" value={search}
+                  <label className="lbl" htmlFor="search-invoice-number">Search records</label>
+                  <input id="search-invoice-number" aria-label="Search records" className="inp"
+                    placeholder="Invoice / voucher no, customer, amount, comments…" value={search}
                     onChange={(event) => {
                       if (changeSearchDate(searchDate)) setSearch(event.target.value);
                     }} />
-                  <span className="text-[11px]">Enter a date, an invoice number, or both. Leave the date empty to search all dates.</span>
+                  <span className="text-[11px]">Search by number, name, amount or comments. Date is optional.</span>
                 </>
               ) : null}
               <label className="lbl" htmlFor={`search-date-${config.headerTable}`}>Search by date</label>
@@ -560,7 +590,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                 onChange={(event) => changeSearchDate(event.target.value)} />
               <div className="flex flex-wrap gap-1.5">
                 <button className="btn btn-sm" disabled={loading || (!searchDate && !search.trim())} onClick={() => void load()}>Find</button>
-                <button className="btn btn-sm" onClick={() => changeSearchDate("")}>All dates</button>
+                <button className="btn btn-sm" onClick={() => { if (changeSearchDate("")) { setSearch(""); setSearchDraft(""); } }}>Clear / Recent</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
               </div>
@@ -595,7 +625,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           ) : null}
           <div className="min-h-0 flex-1">
             <DataGrid
-              columns={headerGridCols}
+              columns={dateSearchEnabled && !showSearch
+                ? [headerGridCols[0], headerGridCols[1], headerGridCols[headerGridCols.length - 1]]
+                  .map((column, index) => ({ ...column, width: [128, 82, 88][index] }))
+                : headerGridCols}
               rows={headers}
               selectedIndex={selected}
               onSelect={doSelect}
@@ -607,13 +640,13 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   );
 
   return (
-    <div className="master-detail flex h-full min-h-0 min-w-0 flex-col">
+    <div className={`master-detail ${dateSearchEnabled ? "document-workspace" : ""} flex h-full min-h-0 min-w-0 flex-col`}>
       {dateSearchEnabled && showSearch ? createPortal(
         <div className="fixed inset-0 z-[4000] flex items-center justify-center bg-black/40 p-3" onKeyDown={(event) => { if (event.key === "Escape") setShowSearch(false); }}>
-          <section role="dialog" aria-modal="true" aria-label={`${config.title} — Search by date`}
+          <section role="dialog" aria-modal="true" aria-label={`${config.title} — Search records`}
             className="flex h-[min(680px,90dvh)] w-full max-w-[1000px] min-w-0 flex-col gap-3 rounded border border-[#8fb2d6] bg-white p-4 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold">{config.title} — Search by date</h2>
+              <h2 className="font-semibold">{config.title} — Search records</h2>
               <button type="button" className="btn" onClick={() => setShowSearch(false)}>Close Search</button>
             </div>
             {recordsPanel}
@@ -659,7 +692,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
             </>
           ) : (
             <>
-              <button className="btn" onClick={doNew}>
+              <button className="btn" disabled={saving} onClick={doNew}>
                 New
               </button>
               <button
@@ -680,9 +713,6 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
           </button>
           <button className="btn" onClick={() => {
             setShowSearch(true);
-            if (dateSearchEnabled && !config.autoInvoiceNumber && !searchDate && !search.trim()) {
-              setSearchDate(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
-            }
           }}>
             Search
           </button>
@@ -746,14 +776,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <button
                 className="btn btn-sm"
                 onClick={addDetailRow}
-                disabled={detailsLoading || (config.sidebarEditActions && mode === "browse")}
+                disabled={saving || detailsLoading || (config.sidebarEditActions && mode === "browse")}
               >
                 + Add Line
               </button>
               <button
                 className="btn btn-sm"
                 onClick={() => detailSel >= 0 && removeDetailRow(detailSel)}
-                disabled={detailsLoading || detailSel < 0 || (config.sidebarEditActions && mode === "browse")}
+                disabled={saving || detailsLoading || detailSel < 0 || (config.sidebarEditActions && mode === "browse")}
               >
                 Remove Line
               </button>
@@ -830,7 +860,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                               value={config.autoInvoiceNumber && f.col === "Product_Discount" ? getDiscountPercent(row.Qty, row.Sales_Price, row.Product_Discount) : row[f.col]}
                               options={f.lookup ? lookups[f.lookup] : undefined}
                               disabled={
-                                (config.sidebarEditActions && mode === "browse") || detailsLoading
+                                (config.sidebarEditActions && mode === "browse") || detailsLoading || saving
                               }
                               onChange={(v) => updateDetail(i, f.col, config.autoInvoiceNumber && f.col === "Product_Discount" && v !== "" ? `${v}%` : v)}
                             />
@@ -880,6 +910,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       <div className="statusbar flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-2">
         <button
           className="btn"
+          disabled={saving}
           onClick={() => {
             ++detailRequest.current;
             selectedRecord.current = null;

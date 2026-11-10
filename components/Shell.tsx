@@ -104,7 +104,7 @@ export default function Shell() {
             h,
             z: zRef.current,
             minimized: false,
-            maximized: false,
+            maximized: cfg?.kind === "custom" && ["salesInvoice", "creditVoucherCash", "paymentReceiveCash"].includes(cfg.componentKey),
           },
         ];
       });

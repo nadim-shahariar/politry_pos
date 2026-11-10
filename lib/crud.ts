@@ -76,6 +76,14 @@ export async function listRows(
   }
 
   if (opts.search?.trim()) {
+    const exactKey = table === "Sales_Invoice" ? "S_Inv_ID" : table === "Credit_Voucher_Cash" ? "CC_Voucher_ID" : null;
+    if (exactKey && /^(?:SI\d{2}-\d{2}-\d+|CC(?:\d{2}-\d{2}-)?\d+)$/i.test(opts.search.trim())) {
+      // Resolve complete document numbers through the PK before scanning historical text/details.
+      const exact = await query(`SELECT ${colList} FROM ${ident(table)} WHERE ${[...whereParts,
+        `${ident(exactKey)} = CONVERT(varchar(100), @exactNumber)`].join(" AND ")}`,
+      { ...params, exactNumber: opts.search.trim() });
+      if (exact.length) return exact;
+    }
     // Search actual metadata columns, including IDs, amounts and ISO dates.
     const searchable = meta.columns.filter((column) =>
       !["image", "binary", "varbinary", "timestamp", "rowversion", "geography", "geometry", "hierarchyid"].includes(column.dataType)
@@ -86,25 +94,49 @@ export async function listRows(
     const matches = cols.map((column) =>
       `CONVERT(nvarchar(max), ${ident(table)}.${ident(column.name)}, 23) LIKE @q ESCAPE '~'`
     );
+    const documentKey = table === "Sales_Invoice" ? "S_Inv_ID" : table === "Credit_Voucher_Cash" ? "CC_Voucher_ID" : null;
+    const relatedSearches: string[] = [];
     // Documents store account codes; users also need to find them by account name.
     const accountColumns = cols.filter((column) => /^Acc_.*_ID$/i.test(column.name) && column.name !== "Acc_Type_ID");
     if (accountColumns.length) {
       const names = ["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"];
-      matches.push(`EXISTS (SELECT 1 FROM [Acc_Head] AS [SearchAccount] WHERE (${accountColumns.map((column) =>
-        `[SearchAccount].[Acc_Head_ID] = ${ident(table)}.${ident(column.name)}`
-      ).join(" OR ")}) AND (${names.map((name) => `[SearchAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}))`);
+      for (const column of accountColumns) {
+        const predicate = `${ident(table)}.${ident(column.name)} IN (SELECT [SearchAccount].[Acc_Head_ID] FROM [Acc_Head] AS [SearchAccount]
+          WHERE ${names.map((name) => `[SearchAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")})`;
+        if (documentKey) relatedSearches.push(`SELECT ${ident(documentKey)} FROM ${ident(table)} WHERE ${predicate}`);
+        else matches.push(predicate);
+      }
     }
     if (table === "Credit_Voucher_Cash") {
-      matches.push(`EXISTS (SELECT 1 FROM [Credit_Voucher_Cash_Detail] AS [SearchDetail]
-        LEFT JOIN [Acc_Head] AS [CreditAccount] ON [CreditAccount].[Acc_Head_ID] = [SearchDetail].[Acc_Cr_ID]
-        WHERE [SearchDetail].[CC_Voucher_ID] = [Credit_Voucher_Cash].[CC_Voucher_ID] AND (
+      relatedSearches.push(`SELECT [SearchDetail].[CC_Voucher_ID] FROM [Credit_Voucher_Cash_Detail] AS [SearchDetail]
+        WHERE (
           CONVERT(nvarchar(max), [SearchDetail].[Acc_Cr_ID]) LIKE @q ESCAPE '~' OR
           CONVERT(nvarchar(max), [SearchDetail].[Amount]) LIKE @q ESCAPE '~' OR
-          [SearchDetail].[Particulars] LIKE @q ESCAPE '~' OR
+          [SearchDetail].[Particulars] LIKE @q ESCAPE '~')
+        UNION SELECT [SearchDetail].[CC_Voucher_ID] FROM [Credit_Voucher_Cash_Detail] AS [SearchDetail]
+        WHERE [SearchDetail].[Acc_Cr_ID] IN (SELECT [CreditAccount].[Acc_Head_ID] FROM [Acc_Head] AS [CreditAccount] WHERE
           ${["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"].map((name) => `[CreditAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}
-        ))`);
+        )`);
     }
-    whereParts.push(matches.length ? `(${matches.join(" OR ")})` : "1 = 0");
+    if (table === "Sales_Invoice" && !requested) {
+      relatedSearches.push(`SELECT [SearchDetail].[S_Inv_ID] FROM [Sales_Invoice_detail] AS [SearchDetail]
+        WHERE (
+          CONVERT(nvarchar(max), [SearchDetail].[Qty]) LIKE @q ESCAPE '~' OR
+          CONVERT(nvarchar(max), [SearchDetail].[Sales_Price]) LIKE @q ESCAPE '~' OR
+          CONVERT(nvarchar(max), [SearchDetail].[Descs]) LIKE @q ESCAPE '~')
+        UNION SELECT [SearchDetail].[S_Inv_ID] FROM [Sales_Invoice_detail] AS [SearchDetail]
+        WHERE [SearchDetail].[Acc_Item_Sales_ID] IN (SELECT [GoodsAccount].[Acc_Head_ID] FROM [Acc_Head] AS [GoodsAccount] WHERE
+          ${["First_Lvl", "Second_Lvl", "Third_Lvl", "Forth_Lvl", "Fifth_Lvl"].map((name) => `[GoodsAccount].${ident(name)} LIKE @q ESCAPE '~'`).join(" OR ")}
+        )`);
+    }
+    if (documentKey) {
+      // UNION searches each source once; OR-ed correlated subqueries caused repeated detail scans.
+      const sources = [
+        ...(matches.length ? [`SELECT ${ident(documentKey)} FROM ${ident(table)} WHERE (${matches.join(" OR ")})`] : []),
+        ...relatedSearches,
+      ];
+      whereParts.push(sources.length ? `${ident(table)}.${ident(documentKey)} IN (${sources.join(" UNION ")})` : "1 = 0");
+    } else whereParts.push(matches.length ? `(${matches.join(" OR ")})` : "1 = 0");
   }
 
   const where = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
@@ -113,7 +145,8 @@ export async function listRows(
   const top = Math.min(Math.max(opts.top ?? 500, 1), 5000);
   const offset = opts.offset ?? 0;
 
-  const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY`;
+  const tieBreakers = meta.primaryKey.filter((column) => column !== orderCol).map((column) => `, ${ident(column)} ${dir}`).join("");
+  const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir}${tieBreakers} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY`;
   return query(text, params);
 }
 

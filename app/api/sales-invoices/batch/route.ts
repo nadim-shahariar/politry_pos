@@ -6,7 +6,7 @@ import { getTableMeta, type TableMeta } from "@/lib/meta";
 import { coerceValue } from "@/lib/crud";
 import { ident } from "@/lib/sql";
 import { ACCOUNTS_RECEIVABLE_TYPE_ID } from "@/lib/accountTree";
-import { validateSalesInvoiceBatch, groupInvoiceLines } from "@/lib/salesInvoiceBatch";
+import { validateSalesInvoiceBatch, planInvoiceGroups } from "@/lib/salesInvoiceBatch";
 
 export async function POST(req: Request) {
   let transaction: sql.Transaction | undefined;
@@ -56,7 +56,8 @@ export async function POST(req: Request) {
         THEN CONVERT(bigint, LTRIM(RTRIM(S_Inv_No_Manual)))
         ELSE 0 END), 0) AS manual
       FROM [dbo].[Sales_Invoice] WITH (TABLOCKX, HOLDLOCK);`, { prefix, pattern: `${prefix}%` })).recordset[0];
-    const invoiceCount = groupInvoiceLines(batch.lines).size;
+    const groups = planInvoiceGroups(batch.lines, detailMeta.primaryKey);
+    const invoiceCount = groups.length;
     if (!Number.isSafeInteger(Number(numbers.sequence) + invoiceCount) ||
         !Number.isSafeInteger(Number(numbers.manual) + invoiceCount)) {
       throw new Error("Invoice number exceeds the supported range.");
@@ -67,7 +68,6 @@ export async function POST(req: Request) {
       ? Number((await run("SELECT ISNULL(MAX(Sr_No), 0) AS n FROM Sales_Invoice_detail WITH (TABLOCKX, HOLDLOCK)")).recordset[0].n)
       : 0;
     const invoices: { customerId: number; invoiceId: string; total: number }[] = [];
-    const groups = [...groupInvoiceLines(batch.lines).entries()];
     for (const [index, [customerId, lines]] of groups.entries()) {
       if (!(await run("SELECT Acc_Head_ID FROM Acc_Head WHERE Acc_Head_ID = @id AND Acc_Type_ID = @type", { id: customerId, type: ACCOUNTS_RECEIVABLE_TYPE_ID })).recordset.length) {
         throw new Error(`Customer ${customerId} is not an Accounts Receivable account.`);

@@ -24,6 +24,20 @@ Run `npm run build`, then `npm start`. Serve production through HTTPS so secure 
 
 Keep `.env.local`, database backups, and local diagnostic files out of Git.
 
+## Invoice and ledger troubleshooting
+
+Older databases use `(S_Inv_ID, Acc_Item_Sales_ID, Godown_ID, Status)` as the sales-detail primary key. The batch form allocates additional invoice numbers when a customer's lines repeat that key, keeping each line's original quantity, rate, and discount. Databases with a line serial/identity key continue to group all of a customer's lines in one invoice. The entire batch commits or rolls back together.
+
+If the customer ledger warns of extra sales postings, check the source invoice before correcting it:
+
+```sh
+node scripts/check-invoice-ledger.cjs SI26-11-0402
+```
+
+The check is read-only. After verifying the invoice's source quantities, prices, and discounts, open that existing invoice and save it to rebuild its accounting and stock postings in one transaction. This also repairs historical duplicate postings left by older edit behavior. The report displays actual ledger balances, including any unresolved extra postings; it does not silently subtract warnings. Back up the database before repairing historical accounting records.
+
+An HTML HTTP 404 during saving means the running server did not expose the requested API route. Stop the old server, rebuild/restart from the updated project (or reopen the Windows launcher), and reload the browser. The batch and edit routes are `/api/sales-invoices/batch` and `/api/documents/salesInvoice`.
+
 ## Windows client launcher
 
 Keep `Start-Software.bat` in the project folder beside `package.json` and the `scripts` folder. Install Node.js LTS (20 or newer), configure `.env.local`, and double-click the BAT file. For a Desktop shortcut, create a shortcut to the BAT file; do not move the BAT out of the project.

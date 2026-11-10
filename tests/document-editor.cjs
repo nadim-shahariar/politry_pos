@@ -2,11 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 function load(file,deps){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>deps[n]??{},document:{body:{}},window:{confirm:()=>true,setTimeout:()=>0},URLSearchParams,Intl,Date});return exports;}
 const {TRANSACTIONS}=load('lib/screens/transactions.ts',{});
-function harness(config){
+function harness(config,sendHandler){
  let state=[],cursor=0,tree;const requests=[],sends=[];
  const react={useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];},useRef:init=>{const i=cursor++;return state[i]??(state[i]={current:init});},useEffect:()=>{},useMemo:f=>f(),useCallback:f=>f};
  const jsx=(type,props)=>({type,props});
- const deps={'react':react,'react-dom':{createPortal:node=>node},'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/screens/transactions':{TRANSACTIONS},'@/lib/entryValidation':load('lib/entryValidation.ts',{}),'@/lib/salesInvoiceBatch':load('lib/salesInvoiceBatch.ts',{}),'@/lib/client':{formatCell:String,apiGet:url=>new Promise(resolve=>requests.push({url,resolve})),apiSend:async(url,method,body)=>{sends.push({url,method,body});return {ok:false,error:'Test stopped before persistence'};}},'@/lib/discounts':{getDiscountPercent:()=>0,getLineAmounts:()=>({discount:0})}};
+ const deps={'react':react,'react-dom':{createPortal:node=>node},'react/jsx-runtime':{jsx,jsxs:jsx},'@/lib/screens/transactions':{TRANSACTIONS},'@/lib/entryValidation':load('lib/entryValidation.ts',{}),'@/lib/salesInvoiceBatch':load('lib/salesInvoiceBatch.ts',{}),'@/lib/client':{formatCell:String,apiGet:url=>new Promise(resolve=>requests.push({url,resolve})),apiSend:async(url,method,body)=>{sends.push({url,method,body});return sendHandler ? sendHandler(url,method,body) : {ok:false,error:'Test stopped before persistence'};}},'@/lib/discounts':{getDiscountPercent:()=>0,getLineAmounts:()=>({discount:0})}};
  for(const name of ['DataGrid','FormField','LookupSelect','AccountPickerDialog'])deps[`../ui/${name}`]={default:name,__esModule:true};
  const Component=load('components/screens/MasterDetailScreen.tsx',deps).default;
  function render(){cursor=0;tree=Component({config});return tree;}
@@ -67,21 +67,21 @@ function harness(config){
  }
  const invoiceSearch=harness(TRANSACTIONS.salesInvoice);
  invoiceSearch.find('button',p=>p.children==='Search').props.onClick();invoiceSearch.render();
- invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.onChange({target:{value:'SI26-11-0001'}});invoiceSearch.render();
+ invoiceSearch.find('input',p=>p['aria-label']==='Search records').props.onChange({target:{value:'SI26-11-0001'}});invoiceSearch.render();
  invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
  const searchUrl=new URL(invoiceSearch.requests[0].url,'http://localhost');
  assert.equal(searchUrl.searchParams.get('search'),'SI26-11-0001');
- assert.equal(searchUrl.searchParams.get('searchOn'),'S_Inv_ID,S_Inv_No_Manual');
+ assert.equal(searchUrl.searchParams.has('searchOn'),false, 'Search must include names, amounts and comments.');
  assert.equal(searchUrl.searchParams.has('date'),false);
  invoiceSearch.requests[0].resolve({ok:true,rows:[]});await new Promise(setImmediate);invoiceSearch.render();
  invoiceSearch.find('input',p=>p['aria-label']==='Search records by date').props.onChange({target:{value:'2026-11-09'}});invoiceSearch.render();
- assert.equal(invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.value,'SI26-11-0001');
+ assert.equal(invoiceSearch.find('input',p=>p['aria-label']==='Search records').props.value,'SI26-11-0001');
  invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
  const combinedUrl=new URL(invoiceSearch.requests[1].url,'http://localhost');
  assert.equal(combinedUrl.searchParams.get('date'),'2026-11-09');
  assert.equal(combinedUrl.searchParams.get('search'),'SI26-11-0001');
  invoiceSearch.requests[1].resolve({ok:true,rows:[]});await new Promise(setImmediate);invoiceSearch.render();
- invoiceSearch.find('input',p=>p['aria-label']==='Search by invoice number').props.onChange({target:{value:''}});invoiceSearch.render();
+ invoiceSearch.find('input',p=>p['aria-label']==='Search records').props.onChange({target:{value:''}});invoiceSearch.render();
  invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
  const dateOnlyUrl=new URL(invoiceSearch.requests[2].url,'http://localhost');
  assert.equal(dateOnlyUrl.searchParams.get('date'),'2026-11-09');
@@ -114,5 +114,21 @@ function harness(config){
  await new Promise(setImmediate);batch.render();
  assert.equal(batch.field('Sales_Price',0).props.value,'');
  assert.equal(batch.field('Sales_Price',2).props.value,'350');
+ for (const kind of ['salesInvoice','creditVoucherCash']) {
+  const config=TRANSACTIONS[kind];let finish;
+  const h=harness(config,()=>new Promise(resolve=>{finish=resolve;}));
+  assert.ok(h.find('input',p=>p['aria-label']==='Search recent records'),'Recent records and quick search must remain visible beside the form.');
+  h.find('DataGrid').props.onSelect(0,{[config.headerPk]:'DELETE-ME',Acc_Cus_ID:1510001});h.render();
+  h.requests[0].resolve({ok:true,rows:[{Qty:1,Amount:10}]});await new Promise(setImmediate);h.render();
+  const remove=h.find('button',p=>p.children==='Delete').props.onClick;
+  const pending=remove();await remove();
+  assert.equal(h.sends.length,1,'Double-click Delete must send only one request.');
+  h.find('button',p=>p.children==='New').props.onClick();
+  assert.equal(h.requests.length,1,'New must not change records during deletion.');
+  finish({ok:true});await new Promise(setImmediate);
+  h.requests[1].resolve({ok:true,rows:[]});await pending;h.render();
+  assert.equal(h.find('DataGrid').props.selectedIndex,-1);
+  assert.equal(h.find('button',p=>p.children==='Delete').props.disabled,true);
+ }
  console.log('Passed invoice/voucher edit selection, out-of-order line loading, failed-load save protection, existing-key saves, customer correction, five-line batch saves, blank drafts and delayed goods lookups.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

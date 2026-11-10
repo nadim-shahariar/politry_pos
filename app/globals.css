@@ -752,3 +752,29 @@ table.grid {
 }
 
 .ledger-posting-warning { border: 1px solid currentColor; padding: 3px; font-weight: 700; font-size: 12px; line-height: 1.2; overflow-wrap: anywhere; }
+
+/* Keep the editor and recent documents visible together on desktop. */
+@container transaction (min-width: 900px) {
+  .document-workspace .transaction-layout {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-content: normal;
+    overflow: auto;
+  }
+  .document-workspace .transaction-actions {
+    flex: 0 0 82px;
+    width: 82px;
+    flex-direction: column;
+  }
+  .document-workspace .transaction-editor {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+  .document-workspace .transaction-records {
+    flex: 0 0 320px;
+    width: 320px !important;
+    height: auto;
+    min-height: 280px;
+  }
+}

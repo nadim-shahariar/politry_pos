@@ -370,6 +370,7 @@ export const TRANSACTIONS: Record<string, MasterDetailConfig> = {
     detailFk: "CC_Voucher_ID",
     serialCol: "Sr_No",
     detailFields: [
+      s("S_Inv_ID", "Linked Invoice", { hidden: true }),
       s("Acc_Cr_ID", "Credit A/C", {
         type: "select",
         lookup: "accountsReceivable",

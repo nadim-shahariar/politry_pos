@@ -1,6 +1,7 @@
 // Read-only comparison of invoice source data and its ledger postings.
 const { loadEnvConfig } = require('@next/env');
 const sql = require('mssql');
+const { isIP } = require('node:net');
 const { auditInvoiceLedger } = require('./lib/invoice-ledger-audit.cjs');
 
 async function main() {
@@ -10,10 +11,13 @@ async function main() {
   for (const name of ['DB_SERVER', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
     if (!process.env[name]) throw new Error(`${name} is not configured.`);
   }
+  const trustServerCertificate = process.env.DB_TRUST_CERT !== 'false';
+  const serverName = process.env.DB_TLS_SERVER_NAME ||
+    (isIP(process.env.DB_SERVER) && trustServerCertificate ? 'localhost' : undefined);
   const pool = new sql.ConnectionPool({
     server: process.env.DB_SERVER, port: Number(process.env.DB_PORT || 1433),
     user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
-    options: { encrypt: process.env.DB_ENCRYPT !== 'false', trustServerCertificate: process.env.DB_TRUST_CERT !== 'false' },
+    options: { encrypt: process.env.DB_ENCRYPT !== 'false', trustServerCertificate, serverName },
     connectionTimeout: 10000, requestTimeout: 30000,
   });
   try {

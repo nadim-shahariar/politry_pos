@@ -116,6 +116,14 @@ async function transaction<T>(callback: (run: Run) => Promise<T>): Promise<T> {
   }
 }
 
+async function clearDocumentPostings(run: Run, config: MasterDetailConfig, key: unknown): Promise<void> {
+  if (config.autoInvoiceNumber) await clearSalesPostings(run, key);
+  else if (config.headerTable === "Credit_Voucher_Cash") {
+    // The legacy cash detail triggers append entries and have no DELETE cleanup.
+    await run("DELETE FROM [dbo].[Ledger] WITH (TABLOCKX) WHERE [Voucher_ID] = @documentKey;", { documentKey: key });
+  }
+}
+
 export async function saveDocument(configKey: string, input: unknown): Promise<{ row: Record<string, unknown>; key: unknown }> {
   const config = documentConfig(configKey);
   if (!record(input) || !record(input.values) || !Array.isArray(input.details) ||
@@ -215,7 +223,7 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     if (input.mode === "new") await insert(run, headerMeta, values);
     else await update(run, headerMeta, config.headerPk, key, values);
     await run(`DELETE FROM [dbo].${ident(config.detailTable)} WHERE ${ident(config.detailFk)} = @documentKey;`, { documentKey: key });
-    if (config.autoInvoiceNumber) await clearSalesPostings(run, key);
+    await clearDocumentPostings(run, config, key);
     const ordered = config.initialDetailRow ? [...details].reverse() : details;
     for (const row of ordered) {
       await insert(run, detailMeta, {
@@ -238,7 +246,7 @@ export async function deleteDocument(configKey: string, keyValue: unknown): Prom
     if (!rows.length) throw new Error("Document no longer exists.");
     await run(`SELECT COUNT_BIG(*) AS n FROM [dbo].${ident(config.detailTable)} WITH (TABLOCKX, HOLDLOCK);`);
     await run(`DELETE FROM [dbo].${ident(config.detailTable)} WHERE ${ident(config.detailFk)} = @documentKey;`, { documentKey: key });
-    if (config.autoInvoiceNumber) await clearSalesPostings(run, key);
+    await clearDocumentPostings(run, config, key);
     await run(`DELETE FROM [dbo].${ident(config.headerTable)} WHERE ${ident(config.headerPk)} = @documentKey;`, { documentKey: key });
   });
 }
