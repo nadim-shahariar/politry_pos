@@ -105,7 +105,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     return true;
   }
 
-  const load = useCallback(async (recent = false) => {
+  const load = useCallback(async (recent = false, term = search, date = searchDate) => {
     const request = ++listRequest.current;
     setLoading(true);
     setHeaders([]);
@@ -116,13 +116,13 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       orderDir: "desc",
       top: "300",
     });
-    if (!recent && dateSearchEnabled && searchDate) {
+    if (!recent && dateSearchEnabled && date) {
       qs.set("dateCol", config.headerDateCol);
-      qs.set("date", searchDate);
+      qs.set("date", date);
       qs.set("top", "5000");
     }
-    if (!recent && search.trim()) {
-      qs.set("search", search.trim());
+    if (!recent && term.trim()) {
+      qs.set("search", term.trim());
     }
     const res = await apiGet<{ rows: Record<string, unknown>[] }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
@@ -136,10 +136,17 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setLoading(false);
   }, [config, search, searchDate, dateSearchEnabled]);
 
+  const initialListLoad = useRef(load);
+  initialListLoad.current = load;
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), search.trim() ? 350 : 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
+    void initialListLoad.current();
+  }, [config]);
+
+  function findRecords(date = searchDate) {
+    if (!changeSearchDate(date)) return;
+    setSearch(searchDraft);
+    void load(false, searchDraft, date);
+  }
 
   useEffect(() => {
     let active = true;
@@ -562,8 +569,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <input className="inp min-w-0 flex-1" aria-label="Search recent records"
                 placeholder="No, customer, amount…" value={searchDraft}
                 onChange={(event) => setSearchDraft(event.target.value)}
-                onKeyDown={(event) => { if (event.key === "Enter" && changeSearchDate("")) setSearch(searchDraft); }} />
-              <button className="btn btn-sm" disabled={saving} onClick={() => { if (changeSearchDate("")) setSearch(searchDraft); }}>Find</button>
+                onKeyDown={(event) => { if (event.key === "Enter") findRecords(""); }} />
+              <button className="btn btn-sm" disabled={saving} onClick={() => findRecords("")}>Find</button>
             </div>
             <div className="flex flex-wrap gap-1">
               <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
@@ -578,10 +585,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                 <>
                   <label className="lbl" htmlFor="search-invoice-number">Search records</label>
                   <input id="search-invoice-number" aria-label="Search records" className="inp"
-                    placeholder="Invoice / voucher no, customer, amount, comments…" value={search}
-                    onChange={(event) => {
-                      if (changeSearchDate(searchDate)) setSearch(event.target.value);
-                    }} />
+                    placeholder="Invoice / voucher no, customer, amount, comments…" value={searchDraft}
+                    onChange={(event) => setSearchDraft(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === "Enter") findRecords(); }} />
                   <span className="text-[11px]">Search by number, name, amount or comments. Date is optional.</span>
                 </>
               ) : null}
@@ -589,8 +595,8 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               <input id={`search-date-${config.headerTable}`} aria-label="Search records by date" autoFocus type="date" className="inp" value={searchDate}
                 onChange={(event) => changeSearchDate(event.target.value)} />
               <div className="flex flex-wrap gap-1.5">
-                <button className="btn btn-sm" disabled={loading || (!searchDate && !search.trim())} onClick={() => void load()}>Find</button>
-                <button className="btn btn-sm" onClick={() => { if (changeSearchDate("")) { setSearch(""); setSearchDraft(""); } }}>Clear / Recent</button>
+                <button className="btn btn-sm" disabled={saving || (!searchDate && !searchDraft.trim())} onClick={() => findRecords()}>Find</button>
+                <button className="btn btn-sm" onClick={() => { if (changeSearchDate("")) void load(true); }}>Clear / Recent</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doEdit}>Edit</button>
                 <button className="btn btn-sm" disabled={saving || detailsLoading || !hasRecord || !detailsReady} onClick={doDelete}>Delete</button>
               </div>
@@ -606,17 +612,16 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                 value={searchDraft}
                 onChange={(e) => setSearchDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") setSearch(searchDraft);
+                  if (e.key === "Enter") findRecords("");
                 }}
               />
-              <button className="btn btn-sm" onClick={() => setSearch(searchDraft)}>
+              <button className="btn btn-sm" onClick={() => findRecords("")}>
                 Find
               </button>
               <button
                 className="btn btn-sm"
                 onClick={() => {
-                  setSearchDraft("");
-                  setSearch("");
+                  if (changeSearchDate("")) void load(true);
                 }}
               >
                 Clear

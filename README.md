@@ -38,6 +38,21 @@ The check is read-only. After verifying the invoice's source quantities, prices,
 
 An HTML HTTP 404 during saving means the running server did not expose the requested API route. Stop the old server, rebuild/restart from the updated project (or reopen the Windows launcher), and reload the browser. The batch and edit routes are `/api/sales-invoices/batch` and `/api/documents/salesInvoice`.
 
+Search runs on **Find** or **Enter**. A complete invoice/voucher number uses an exact lookup and immediately returns no records if it was deleted or never existed. It does not fall back to a scan of historical text. Recent lists and general searches limit SQL query memory to avoid holding the server's memory-wait queue.
+
+Apply [the document lookup index migration](migrations/20261111_document_lookup_indexes.sql) against the application database for ordered recent lists and voucher/detail lookups. It is safe to rerun and changes no business records. These indexes were applied to `lastone` during the November 11 repair.
+
+For already-deleted invoices with orphan ledger/stock postings, or verified repeated cash voucher postings, the guarded repair tool defaults to a dry run:
+
+```sh
+node scripts/repair-document-postings.cjs SI26-11-0394 CC26-11-0129
+# After reviewing the dry-run result:
+node scripts/repair-document-postings.cjs SI26-11-0394 CC26-11-0129 --apply
+node tests/document-posting-repair.cjs
+```
+
+The tool requires balanced orphan postings with absent headers/details, or exact repeated cash totals containing a complete copy of the current source lines. It rejects ambiguous data. Apply saves the original rows under `_work/invoice-repair-backups`, preserves source records, and rolls back unless verification passes. Re-running a completed repair changes nothing.
+
 ## Windows client launcher
 
 Keep `Start-Software.bat` in the project folder beside `package.json` and the `scripts` folder. Install Node.js LTS (20 or newer), configure `.env.local`, and double-click the BAT file. For a Desktop shortcut, create a shortcut to the BAT file; do not move the BAT out of the project.

@@ -68,6 +68,7 @@ function harness(config,sendHandler){
  const invoiceSearch=harness(TRANSACTIONS.salesInvoice);
  invoiceSearch.find('button',p=>p.children==='Search').props.onClick();invoiceSearch.render();
  invoiceSearch.find('input',p=>p['aria-label']==='Search records').props.onChange({target:{value:'SI26-11-0001'}});invoiceSearch.render();
+ assert.equal(invoiceSearch.requests.length,0,'Typing must not start historical searches before Find/Enter.');
  invoiceSearch.find('button',p=>p.children==='Find').props.onClick();
  const searchUrl=new URL(invoiceSearch.requests[0].url,'http://localhost');
  assert.equal(searchUrl.searchParams.get('search'),'SI26-11-0001');

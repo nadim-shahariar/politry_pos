@@ -82,7 +82,9 @@ export async function listRows(
       const exact = await query(`SELECT ${colList} FROM ${ident(table)} WHERE ${[...whereParts,
         `${ident(exactKey)} = CONVERT(varchar(100), @exactNumber)`].join(" AND ")}`,
       { ...params, exactNumber: opts.search.trim() });
-      if (exact.length) return exact;
+      // A complete number is an exact lookup, including when it does not exist.
+      // Falling through here scanned every historical field for missing/deleted invoices.
+      return exact;
     }
     // Search actual metadata columns, including IDs, amounts and ISO dates.
     const searchable = meta.columns.filter((column) =>
@@ -146,7 +148,7 @@ export async function listRows(
   const offset = opts.offset ?? 0;
 
   const tieBreakers = meta.primaryKey.filter((column) => column !== orderCol).map((column) => `, ${ident(column)} ${dir}`).join("");
-  const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir}${tieBreakers} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY`;
+  const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir}${tieBreakers} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY OPTION (MAX_GRANT_PERCENT = 1, MAXDOP 1)`;
   return query(text, params);
 }
 

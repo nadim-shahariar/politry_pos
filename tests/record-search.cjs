@@ -50,6 +50,10 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {co
   assert.ok(captured.sql.includes('[CC_Voucher_ID] = CONVERT(varchar(100), @exactNumber)'));
   assert.equal(captured.params.exactNumber,'CC26-11-0132');
   responseRows=[];
+  const beforeMissing=calls.length;
+  const missing=await exportsObject.listRows('Sales_Invoice',{search:'SI26-11-0394'});
+  assert.equal(missing.length,0);assert.equal(calls.length,beforeMissing+1,'A missing complete invoice number must never run broad history search.');
+  assert.equal(captured.params.exactNumber,'SI26-11-0394');
   await exportsObject.listRows('Sales_Invoice',{});
   assert.ok(!captured.sql.includes('@q'));
   console.log('Passed record search: default fields, dates, account names, literal wildcards, filters, metadata validation and empty search.');
