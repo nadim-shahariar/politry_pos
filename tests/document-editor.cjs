@@ -133,21 +133,44 @@ function harness(config,sendHandler){
  }
  for(const kind of ['salesInvoice','creditVoucherCash']) {
   const h=harness(TRANSACTIONS[kind]),column=kind==='salesInvoice'?'Qty':'Amount';
+  const account=kind==='salesInvoice'?'Acc_Cus_ID':'Acc_Cr_ID';
+  const optional=kind==='salesInvoice'?'Product_Discount':'Particulars';
   const opening=h.find('button',p=>p.children==='New').props.onClick();
   h.requests[0].resolve({ok:true,invoiceId:'SI26-11-0500',manualNo:'500',voucherNo:'CC0500'});
   await opening;h.render();
-  h.field(column).props.onChange({target:{value:'12'}});h.render();
-  let prevented=0,stopped=0;
-  const event={key:'Enter',target:{tagName:'INPUT'},nativeEvent:{isComposing:false},preventDefault(){prevented++;},stopPropagation(){stopped++;}};
-  for(const override of [{repeat:true},{shiftKey:true},{nativeEvent:{isComposing:true}},{target:{tagName:'SELECT'}},{target:{tagName:'TEXTAREA'}},{key:'Tab'}]){
+  let advanced=0,invalidFocused=0;
+  const control=(name,tagName='INPUT',value='12')=>({
+   tagName,value,closest:()=>({getAttribute:()=>name,
+    nextElementSibling:{querySelector:()=>({focus(){advanced++;}})}
+   })
+  });
+  const event={key:'Enter',target:control(column),currentTarget:{querySelector:()=>({focus(){invalidFocused++;}})},nativeEvent:{isComposing:false},preventDefault(){},stopPropagation(){}};
+  for(const override of [{repeat:true},{shiftKey:true},{nativeEvent:{isComposing:true}},{target:control(column,'TEXTAREA')},{key:'Tab'}]){
    h.find('tr',p=>p.onKeyDown).props.onKeyDown({...event,...override});h.render();
-   assert.equal(h.field(column,1),undefined,'Only plain Enter in an editable input may add a line.');
+   assert.equal(h.field(column,1),undefined);
   }
   h.find('tr',p=>p.onKeyDown).props.onKeyDown(event);h.render();
-  assert.equal(prevented,1);assert.equal(stopped,1);
+  assert.equal(invalidFocused,1,'An empty compulsory field must stay on that field.');
+  h.field(column).props.onChange({target:{value:'12'}});h.render();
+  h.find('tr',p=>p.onKeyDown).props.onKeyDown(event);h.render();
+  assert.equal(advanced,1,'Enter in a compulsory field moves to the next field, without adding a line.');
+  assert.equal(h.field(column,1),undefined);
+  h.find('tr',p=>p.onKeyDown).props.onKeyDown({...event,target:control(optional)});h.render();
+  assert.equal(h.field(column,1),undefined,'Optional Enter cannot add a line while customer/account is missing.');
+  assert.equal(invalidFocused,2);
+  h.field(account).props.onChange(1510001);h.render();
+  assert.equal(typeof h.field(account).props.onEnterNext,'function');
+  h.field(account).props.onEnterNext(control(account,'SELECT','1510001'));
+  assert.equal(advanced,2,'Confirming the receivable selection advances to the next field.');
+  if(kind==='salesInvoice'){
+   h.field('Sales_Price').props.onChange({target:{value:'155'}});h.render();
+   h.find('tr',p=>p.onKeyDown).props.onKeyDown({...event,target:control('Godown_ID','SELECT','1')});h.render();
+   assert.equal(advanced,3,'Enter advances past a preselected Store.');
+  }
+  h.find('tr',p=>p.onKeyDown).props.onKeyDown({...event,target:control(optional)});h.render();
   assert.equal(h.field(column,0).props.value,'');
-  assert.equal(h.field(column,1).props.value,'12','Keep the existing line when prepending a new one.');
-  assert.equal(h.sends.length,0,'Enter adds a draft line without saving/posting the document.');
+  assert.equal(h.field(column,1).props.value,'12','Optional Enter adds a new line and preserves the completed one.');
+  assert.equal(h.sends.length,0,'Keyboard navigation must never save/post the document.');
   let focused=0,scrolled=0;
   h.find('tr',p=>p.onKeyDown).props.ref({querySelector:()=>({focus(){focused++;}}),scrollIntoView(){scrolled++;}});
   assert.equal(focused,1);assert.equal(scrolled,1);

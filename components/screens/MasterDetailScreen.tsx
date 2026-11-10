@@ -330,16 +330,45 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     setDetailEdit(newIndex);
   }
 
-  function onLineEnter(event: KeyboardEvent<HTMLTableRowElement>) {
+  function focusNextLineField(control: HTMLElement) {
+    let cell = control.closest("td")?.nextElementSibling;
+    while (cell) {
+      const next = cell.querySelector<HTMLElement>("select:not([disabled]), input:not([disabled]), textarea:not([disabled])");
+      if (next) { next.focus(); return; }
+      cell = cell.nextElementSibling;
+    }
+  }
+
+  function onLineEnter(event: KeyboardEvent<HTMLTableRowElement>, index: number) {
     if ((!config.autoInvoiceNumber && !isCashCredit) || event.key !== "Enter" ||
         event.defaultPrevented || event.repeat || event.nativeEvent.isComposing ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         savingRef.current || detailsLoading || !detailsReady || mode === "browse") return;
-    // Native selects need Enter to choose an account/goods; textareas keep newlines.
-    if ((event.target as HTMLElement).tagName !== "INPUT") return;
+    const control = event.target as HTMLElement;
+    if (!["INPUT", "SELECT"].includes(control.tagName)) return;
+    const column = control.closest("td")?.getAttribute("data-field");
+    if (!column) return;
+    // Empty ordinary selects retain their native Enter-to-open behavior.
+    if (control.tagName === "SELECT" && !(control as HTMLSelectElement).value) return;
     event.preventDefault();
     event.stopPropagation();
-    addDetailRow();
+    const required = config.autoInvoiceNumber
+      ? ["Acc_Cus_ID", "Godown_ID", "Acc_Item_Sales_ID", "Qty", "Sales_Price"]
+      : ["Acc_Cr_ID", "Amount"];
+    const valid = (name: string) => {
+      const raw = details[index]?.[name];
+      return raw !== null && raw !== undefined && String(raw).trim() !== "" && Number.isFinite(Number(raw)) && Number(raw) > 0;
+    };
+    const optional = !required.includes(column);
+    const missing = optional ? required.find((name) => !valid(name)) : !valid(column) ? column : undefined;
+    if (missing) {
+      setError(`Fill in ${config.detailFields.find((field) => field.col === missing)?.label ?? missing} before continuing.`);
+      event.currentTarget.querySelector<HTMLElement>(`[data-field="${missing}"] select, [data-field="${missing}"] input`)?.focus();
+      return;
+    }
+    setError(null);
+    if (optional) addDetailRow();
+    else focusNextLineField(control);
   }
 
   function updateDetail(index: number, col: string, v: unknown) {
@@ -857,7 +886,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                   details.map((row, i) => (
                     <tr
                       key={i}
-                      onKeyDown={onLineEnter}
+                      onKeyDown={(event) => onLineEnter(event, i)}
                       ref={(node) => {
                         if (!node || !focusNewLine.current || i !== detailSel) return;
                         focusNewLine.current = false;
@@ -890,6 +919,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
                                 (config.sidebarEditActions && mode === "browse") || detailsLoading || saving
                               }
                               onChange={(v) => updateDetail(i, f.col, config.autoInvoiceNumber && f.col === "Product_Discount" && v !== "" ? `${v}%` : v)}
+                              onEnterNext={(config.autoInvoiceNumber || isCashCredit) && f.lookup === "accountsReceivable" ? focusNextLineField : undefined}
                             />
                           </div>
                         </td>
@@ -979,12 +1009,14 @@ function DetailCell({
   options,
   disabled,
   onChange,
+  onEnterNext,
 }: {
   field: FieldSpec;
   value: unknown;
   options?: LookupItem[];
   disabled?: boolean;
   onChange: (v: unknown) => void;
+  onEnterNext?: (control: HTMLSelectElement) => void;
 }) {
   if (field.type === "select") {
     return (
@@ -999,6 +1031,7 @@ function DetailCell({
         }
         disabled={disabled}
         onChange={onChange}
+        onEnterNext={onEnterNext}
       />
     );
   }
