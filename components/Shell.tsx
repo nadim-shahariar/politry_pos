@@ -138,6 +138,7 @@ export default function Shell() {
 
   const minimize = useCallback((id: number) => {
     setWins((w) => w.map((x) => (x.id === id ? { ...x, minimized: true } : x)));
+    setActiveId((current) => (current === id ? null : current));
   }, []);
 
   const maximize = useCallback((id: number) => {
@@ -244,13 +245,35 @@ export default function Shell() {
           ) : null}
         </div>
 
+        {wins.some((w) => w.minimized) ? (
+          <div
+            className="flex max-h-[112px] shrink-0 flex-wrap items-start gap-1 overflow-y-auto border-t border-[#8fb2d6] bg-[#dbe8f6] p-1"
+            role="region"
+            aria-label="Minimized tasks"
+          >
+            {wins.filter((w) => w.minimized).map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                className="win-titlebar flex h-[28px] w-[200px] max-w-full items-center gap-2 rounded-[2px] border border-[#8fb2d6] px-2 text-left text-[11px] font-semibold hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#20527d]"
+                title={`Restore ${w.title}`}
+                aria-label={`Restore ${w.title}`}
+                onClick={() => focus(w.id)}
+              >
+                <span className="min-w-0 flex-1 truncate">{w.title}</span>
+                <span aria-hidden="true">❐</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {/* taskbar */}
         <div className="statusbar flex h-[26px] items-center gap-2 px-2">
           <span className="text-[11px] font-semibold" style={{ color: "#20527d" }}>
             AccinV Plus
           </span>
           <div className="flex flex-1 items-center gap-1 overflow-hidden">
-            {wins.map((w) => (
+            {wins.filter((w) => !w.minimized).map((w) => (
               <button
                 key={w.id}
                 className="truncate rounded-[2px] border px-2 py-[2px] text-[11px]"

@@ -79,8 +79,6 @@ export default function ChildWindow({
     };
   }, [dragging, onGeometry, win.id]);
 
-  if (win.minimized) return null;
-
   const style: React.CSSProperties = win.maximized
     ? { left: 0, top: 0, right: 0, bottom: 0, zIndex: win.z, position: "absolute" }
     : {
@@ -98,7 +96,8 @@ export default function ChildWindow({
     <div
       ref={windowRef}
       className="child-window win-window flex min-h-0 min-w-0 flex-col"
-      style={style}
+      style={{ ...style, display: win.minimized ? "none" : undefined }}
+      aria-hidden={win.minimized || undefined}
       onMouseDown={() => {
         if (!active) onFocus(win.id);
       }}
