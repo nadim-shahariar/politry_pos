@@ -27,6 +27,7 @@ const ledger = [
 ];
 let authenticated = true;
 let postingChecks = [];
+let customer = { Address: 'Example address', Phone1: ' 01700123456 ', Phone2: '01800123456' };
 const calls = [];
 const { GET } = load('app/api/reports/customerLedger/route.ts', {
   'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
@@ -44,7 +45,7 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
       return postingChecks;
     }
     if (sql.includes('FROM Acc_Head A')) return [{ Acc_Head_ID: 1510001, First_Lvl: 'Example Customer', Type_Name: 'Accounts Receivable', Acc_Natuer: 1 }];
-    if (sql.includes('FROM Customer')) return [{ Address: 'Example address' }];
+    if (sql.includes('FROM Customer')) { assert.ok(sql.includes('Phone1, Phone2')); return [customer]; }
     const scoped = ledger.filter((row) => (!params.account || row.Acc_Head_ID === params.account) && (!params.item || row.Acc_Item_Sales_ID === params.item));
     if (sql.includes('AS bal')) {
       assert.ok(sql.includes('AND Voucher_Date < @from'));
@@ -58,11 +59,19 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
 (async () => {
   const response = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001&item=5120025&from=2026-11-01&to=2026-11-08'));
   assert.equal(response.status, 200);
+  assert.equal(response.body.customerLine, 'Example address , Phone: 01700123456 / 01800123456');
   assert.equal(response.body.openingBalance, 100, 'Opening balance excludes other items.');
   assert.equal(response.body.rows.length, 1);
   assert.equal(response.body.rows[0].Ledger_ID, 3, 'Transactions late on the To date are included.');
   const scopedAudit=calls.find(call=>call.sql.includes('WITH SelectedInvoices AS'));
   assert.deepEqual(Object.values(scopedAudit.params),['SI26-11-0401'],'Audit must inspect only vouchers displayed in the report.');
+
+  customer = { Address: 'Example address', Phone1: ' ', Phone2: '01800123456' };
+  const secondary = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001'));
+  assert.equal(secondary.body.customerLine, 'Example address , Phone: 01800123456');
+  customer = { Address: 'Example address', Phone1: null, Phone2: null };
+  const noPhone = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001'));
+  assert.equal(noPhone.body.customerLine, 'Example address');
 
   const before = calls.length;
   const allHistory = await GET(new Request('http://localhost/api/reports/customerLedger?account=1510001&item=5120025&to=2026-11-08'));

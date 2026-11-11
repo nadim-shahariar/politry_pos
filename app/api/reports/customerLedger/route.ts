@@ -67,11 +67,12 @@ export async function GET(req: Request) {
       ? [natureName(head.Acc_Natuer), head.Type_Name ?? "Account", ...parts].join("/")
       : "All Account Heads";
 
-    const cust = account === null ? [] : await query<{ Name: string | null; Address: string | null; Dist: string | null }>(
-      `SELECT Name, Address, Dist FROM Customer WHERE Acc_Cus_ID = @account`,
+    const cust = account === null ? [] : await query<{ Name: string | null; Address: string | null; Dist: string | null; Phone1: string | null; Phone2: string | null }>(
+      `SELECT Name, Address, Dist, Phone1, Phone2 FROM Customer WHERE Acc_Cus_ID = @account`,
       { account }
     );
-    const customerLine = [cust[0]?.Address, cust[0]?.Dist].filter(Boolean).join(" , ") || "";
+    const phones = [...new Set([cust[0]?.Phone1, cust[0]?.Phone2].map((phone) => phone?.trim()).filter(Boolean))];
+    const customerLine = [cust[0]?.Address, cust[0]?.Dist, phones.length ? `Phone: ${phones.join(" / ")}` : ""].filter(Boolean).join(" , ");
 
     const opening = from ? await query<{ bal: number }>(
       `SELECT ISNULL(SUM(ISNULL(DR,0) - ISNULL(CR,0)), 0) AS bal
