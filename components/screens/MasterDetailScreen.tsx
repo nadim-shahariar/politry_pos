@@ -48,6 +48,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const recordPageSize = 50;
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const navigatingRef = useRef(false);
   const focusNewLine = useRef(false);
   const detailRequest = useRef(0);
   const listRequest = useRef(0);
@@ -144,6 +145,7 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       onStatusRef.current?.(`${res.rows.length} record(s)`);
     } else setError(res.error);
     setLoading(false);
+    return res.ok ? res.rows : undefined;
   }, [config, search, searchDate, dateSearchEnabled]);
 
   const initialListLoad = useRef(load);
@@ -310,13 +312,13 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     onStatus?.("Ready");
   }
 
-  function doSelect(index: number, row: Record<string, unknown>, edit = false) {
+  function doSelect(index: number, row: Record<string, unknown>, edit = false, discardConfirmed = false) {
     if (savingRef.current) return;
     if (String(selectedRecord.current?.[config.headerPk]) === String(row[config.headerPk])) {
       if (edit) { setMode("edit"); if (dateSearchEnabled) setShowSearch(false); }
       return;
     }
-    if (mode !== "browse" && !window.confirm("Discard unsaved changes and open this record?")) return;
+    if (!discardConfirmed && mode !== "browse" && !window.confirm("Discard unsaved changes and open this record?")) return;
     selectedRecord.current = { ...row };
     setError(null);
     setSelected(index);
@@ -327,6 +329,31 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     if (edit && dateSearchEnabled) setShowSearch(false);
     loadDetails(row[config.headerPk], row.Acc_Cus_ID);
     onStatus?.(String(row[config.headerPk] ?? ""));
+  }
+
+  async function navigateRecord(direction: "previous" | "next") {
+    if (savingRef.current || navigatingRef.current || loading || detailsLoading) return;
+    if (mode !== "browse" && !window.confirm("Discard unsaved changes and open this record?")) return;
+    navigatingRef.current = true;
+    try {
+      const criteria = appliedSearch.current;
+      const filtered = !criteria.recent && Boolean(criteria.term.trim() || criteria.date);
+      let rows = headers;
+      let index = selected < 0 ? 0 : selected + (direction === "previous" ? 1 : -1);
+      if (filtered || selected < 0 && recordPage !== 0) {
+        rows = await load(true, "", "", 0) ?? [];
+        index = 0;
+      } else if (index >= rows.length && hasMoreRecords) {
+        rows = await load(true, "", "", recordPage + 1) ?? [];
+        index = 0;
+      } else if (index < 0 && recordPage > 0) {
+        rows = await load(true, "", "", recordPage - 1) ?? [];
+        index = rows.length - 1;
+      }
+      if (rows[index]) doSelect(index, rows[index], false, true);
+    } finally {
+      navigatingRef.current = false;
+    }
   }
 
   function addDetailRow() {
@@ -471,6 +498,14 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       onStatus?.("Saved");
 
       if (config.resetAfterSave) {
+        if (dateSearchEnabled && !isNew) {
+          const savedRow = { ...values, [config.headerPk]: originalKey };
+          selectedRecord.current = savedRow;
+          setMode("browse");
+          await load();
+          await loadDetails(originalKey, savedRow.Acc_Cus_ID);
+          return;
+        }
         selectedRecord.current = null;
         ++detailRequest.current;
         setDetailsReady(false);
@@ -984,6 +1019,13 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
       </div>
 
       <div className="statusbar flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-2">
+        {dateSearchEnabled ? (
+          <div className="mr-auto flex items-center gap-2" aria-label="Recent entry navigation">
+            <button className="btn" aria-label="Previous saved entry" disabled={loading || saving || detailsLoading || (selected >= 0 && selected === headers.length - 1 && !hasMoreRecords) || !headers.length} onClick={() => void navigateRecord("previous")}>Previous</button>
+            <span className="text-[11px]">{originalKey === null ? "Recent entries · latest first" : String(originalKey)}</span>
+            <button className="btn" aria-label="Next saved entry" disabled={loading || saving || detailsLoading || (selected === 0 && recordPage === 0) || !headers.length} onClick={() => void navigateRecord("next")}>Next</button>
+          </div>
+        ) : null}
         <button
           className="btn"
           disabled={saving}

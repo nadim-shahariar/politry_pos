@@ -16,6 +16,28 @@ function harness(config,sendHandler){
  render();return{render,find,field,requests,sends};
 }
 (async()=>{
+ for (const kind of ['salesInvoice','creditVoucherCash']) {
+  const config=TRANSACTIONS[kind],h=harness(config);
+  h.find('button',p=>p.children==='Search').props.onClick();h.render();
+  h.find('button',p=>p.children==='Find').props.onClick();
+  h.requests[0].resolve({ok:true,rows:[{[config.headerPk]:'LATEST'},{[config.headerPk]:'OLDER'}],hasMore:false});
+  await new Promise(setImmediate);h.render();
+  h.find('button',p=>p.children==='Close Search').props.onClick();h.render();
+  assert.ok(h.find('DataGrid'), 'Keep the records panel');
+  const button=label=>h.find('button',p=>p['aria-label']===label+' saved entry');
+  await button('Previous').props.onClick();h.render();
+  h.requests[1].resolve({ok:true,rows:[{Qty:11}]});await new Promise(setImmediate);h.render();
+  assert.ok(h.find('span',p=>p.children==='LATEST'));
+  assert.equal(button('Next').props.disabled,true);
+  await button('Previous').props.onClick();h.render();
+  h.requests[2].resolve({ok:true,rows:[{Qty:22}]});await new Promise(setImmediate);h.render();
+  assert.ok(h.find('span',p=>p.children==='OLDER'));
+  assert.equal(button('Previous').props.disabled,true);
+  await button('Next').props.onClick();h.render();
+  h.requests[3].resolve({ok:true,rows:[{Qty:11}]});await new Promise(setImmediate);h.render();
+  assert.ok(h.find('span',p=>p.children==='LATEST'));
+  assert.equal(h.find('button',p=>p.children==='Edit').props.disabled,false);
+ }
  for(const kind of ['salesInvoice','creditVoucherCash']){
   const config=TRANSACTIONS[kind],h=harness(config);
   const a={[config.headerPk]:'A',Acc_Cus_ID:1510001},b={[config.headerPk]:'B',Acc_Cus_ID:1510002};
