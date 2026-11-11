@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, fetchLookup, type LookupItem } from "@/lib/client";
 import AccountPickerDialog from "../../ui/AccountPickerDialog";
 import type { AccountTreeNode } from "@/lib/accountTree";
@@ -78,8 +78,7 @@ function resizeReportWindow(width: number, height: number) {
 type Props = { onStatus?: (text: string) => void };
 
 export default function CustomerLedgerScreen({ onStatus }: Props) {
-  const [customers, setCustomers] = useState<{ id: number; label: string }[]>([]);
-  const selectedIds = useMemo(() => customers.map((customer) => customer.id), [customers]);
+  const [customer, setCustomer] = useState<{ id: number; label: string } | null>(null);
   const [items, setItems] = useState<LookupItem[]>([]);
   const [itemId, setItemId] = useState<string>("");
   const [from, setFrom] = useState(() => isoDateOffset(-7));
@@ -128,22 +127,14 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
       setError(null);
       setData(null);
       try {
-        if (!customers.length) throw new Error("Select at least one customer.");
+        if (!customer) throw new Error("Select a customer.");
         if (!from || !to) throw new Error("Select both Date From and Date To.");
         if (from > to) throw new Error("Date From must be on or before Date To.");
-        const reports: (LedgerResponse & { accountId: number })[] = [];
-        // Keep requests bounded, and publish only when every selected slip is ready.
-        for (let offset = 0; offset < customers.length; offset += 4) {
-          if (controller.signal.aborted) return;
-          const group = await Promise.all(customers.slice(offset, offset + 4).map(async (customer) => {
-            const qs = new URLSearchParams({ account: String(customer.id), from, to });
-            if (itemId) qs.set("item", itemId);
-            const res = await apiGet<LedgerResponse>(`/api/reports/customerLedger?${qs}`, controller.signal);
-            if (!res.ok) throw new Error(`${customer.label}: ${res.error}`);
-            return { ...res, accountId: customer.id };
-          }));
-          reports.push(...group);
-        }
+        const qs = new URLSearchParams({ account: String(customer.id), from, to });
+        if (itemId) qs.set("item", itemId);
+        const res = await apiGet<LedgerResponse>(`/api/reports/customerLedger?${qs}`, controller.signal);
+        if (!res.ok) throw new Error(`${customer.label}: ${res.error}`);
+        const reports = [{ ...res, accountId: customer.id }];
         if (version !== requestVersion.current) return;
         setData(reports);
         setBanglaAccounts({});
@@ -161,7 +152,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         if (version === requestVersion.current) setLoading(false);
       }
     },
-    [customers, from, to, itemId]
+    [customer, from, to, itemId]
   );
 
   function clearCriteria() {
@@ -175,14 +166,16 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     setBanglaAccounts({});
   }
 
-  function pickCustomers(nodes: AccountTreeNode[]) {
-    setCustomers(nodes.filter((node) => node.head).map((node) => ({ id: Number(node.head!.Acc_Head_ID), label: node.firstLvl && node.firstLvl !== node.label ? `${node.firstLvl} / ${node.label}` : node.label })));
+  function pickCustomer(node: AccountTreeNode) {
+    if (!node.head) return;
+    setCustomer({ id: Number(node.head.Acc_Head_ID), label: node.firstLvl && node.firstLvl !== node.label ? `${node.firstLvl} / ${node.label}` : node.label });
     clearCriteria();
   }
 
   /* ---------------- report body (shared) ---------------- */
   function renderSlip(data: LedgerResponse & { accountId: number }) {
     let running = Number(data.openingBalance ?? 0);
+    const warnings = new Map(data.postingWarnings?.map((warning) => [warning.invoiceId, warning]));
 
     // Every row is built as exactly COLS.length cells so header and body always align.
     type Cell = { text?: string; node?: ReactNode; bold?: boolean };
@@ -197,7 +190,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         { text: amount(data.openingBalance), bold: true },
       ]);
       for (const r of data.rows) {
-        const postingWarning = data.postingWarnings?.find((warning) => warning.invoiceId === r.Voucher_ID);
+        const postingWarning = r.Voucher_ID ? warnings.get(r.Voucher_ID) : undefined;
         running += Number(r.DR || 0) - Number(r.CR || 0);
         rowsForRender.push([
           {
@@ -310,7 +303,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     );
   }
 
-  const report = data ? <div ref={printRef} className="ledger-slips">{data.map(renderSlip)}</div> : null;
+  const report = preview && data ? <div ref={printRef} className="ledger-slips">{data.map(renderSlip)}</div> : null;
 
   /* ---------------- full-screen preview ---------------- */
   if (preview && data) {
@@ -336,7 +329,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             Back to Criteria
           </button>
           <div style={{ flex: 1, fontSize: 11, color: "#3a5064" }}>
-            Customer Ledger — {data.length} customer slip(s)
+            Customer Ledger
           </div>
         </div>
         {bangla && <div className="print-hide max-h-32 overflow-auto border-b">
@@ -355,14 +348,12 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
     <div className="ledger-criteria flex h-full min-h-0 min-w-0 bg-[#eef4fa]">
       <AccountPickerDialog
         open={pickerOpen}
-        title="Select Customers for Separate Slips"
+        title="Select Customer"
+        keyboardSelect
         typeId={15}
         restrictType
-        multiple
-        selectedIds={selectedIds}
-        onSelectMultiple={pickCustomers}
         onClose={() => setPickerOpen(false)}
-        onSelect={() => {}}
+        onSelect={pickCustomer}
       />
 
       <aside
@@ -376,7 +367,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
           {loading ? "Loading…" : "Refresh"}
         </button>
         <div className="h-7" />
-        <button className="btn btn-primary w-full" onClick={() => load(true)} disabled={loading}>
+        <button className="btn btn-primary w-full" onClick={() => { if (data) { setPreview(true); resizeReportWindow(1180, 720); } else { void load(true); } }} disabled={loading}>
           Preview
         </button>
         <div
@@ -402,25 +393,21 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
 
         <fieldset className="groupbox p-4">
           <div className="ledger-criteria-fields grid grid-cols-[105px_1fr_32px] items-center gap-x-2 gap-y-3">
-            <label className="lbl text-right">Customers:</label>
+            <label className="lbl text-right">Customer:</label>
             <input
               className="inp"
               readOnly
-              value={customers.map((customer) => customer.label).join(", ")}
-              placeholder="Select one or more customers"
+              value={customer?.label ?? ""}
+              placeholder="Select a customer"
             />
             <button
               type="button"
               className="btn btn-sm"
-              title="Select customers"
+              title="Select customer"
               onClick={() => setPickerOpen(true)}
             >
               …
             </button>
-
-            {customers.length > 0 && <div className="col-span-3 flex max-h-24 flex-wrap gap-1 overflow-auto">
-              {customers.map((customer) => <button key={customer.id} className="btn btn-sm" title={`Remove ${customer.label}`} onClick={() => { setCustomers((previous) => previous.filter((entry) => entry.id !== customer.id)); clearCriteria(); }}>{customer.label} ×</button>)}
-            </div>}
 
             <label className="lbl text-right">Item:</label>
             <select
@@ -455,8 +442,8 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
         {!error ? (
           <div className="mt-3 text-[11px]" style={{ color: "#5a6a78" }}>
             {data
-              ? data.length + " customer slip(s) ready. Click Preview to open the report."
-              : "Select customers and a date range, then click Preview. Each customer prints on a separate A5 slip."}
+              ? "Customer ledger ready. Click Preview to open the report."
+              : "Select a customer and a date range, then click Preview. The ledger prints on an A5 slip."}
           </div>
         ) : null}
       </main>

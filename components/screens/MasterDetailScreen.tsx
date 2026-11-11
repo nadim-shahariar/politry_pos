@@ -42,6 +42,10 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const dateSearchEnabled = config.autoInvoiceNumber || config.headerTable === "Credit_Voucher_Cash";
   const [showSearch, setShowSearch] = useState(!dateSearchEnabled);
   const [searchDate, setSearchDate] = useState("");
+  const [recordPage, setRecordPage] = useState(0);
+  const [hasMoreRecords, setHasMoreRecords] = useState(false);
+  const appliedSearch = useRef({ recent: false, term: "", date: "" });
+  const recordPageSize = 50;
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const focusNewLine = useRef(false);
@@ -106,31 +110,36 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
     return true;
   }
 
-  const load = useCallback(async (recent = false, term = search, date = searchDate) => {
+  const load = useCallback(async (recent = false, term = search, date = searchDate, page = 0) => {
     const request = ++listRequest.current;
     setLoading(true);
     setHeaders([]);
+    setHasMoreRecords(false);
     setError(null);
     if (recent) { setSearch(""); setSearchDraft(""); setSearchDate(""); }
     const qs = new URLSearchParams({
       orderBy: config.headerDateCol,
       orderDir: "desc",
-      top: "300",
+      pageSize: String(recordPageSize),
+      offset: String(page * recordPageSize),
     });
     if (!recent && dateSearchEnabled && date) {
       qs.set("dateCol", config.headerDateCol);
       qs.set("date", date);
-      qs.set("top", "5000");
+
     }
     if (!recent && term.trim()) {
       qs.set("search", term.trim());
     }
-    const res = await apiGet<{ rows: Record<string, unknown>[] }>(
+    const res = await apiGet<{ rows: Record<string, unknown>[]; hasMore?: boolean }>(
       `/api/data/${encodeURIComponent(config.headerTable)}?${qs.toString()}`
     );
     if (request !== listRequest.current) return;
     if (res.ok) {
       setHeaders(res.rows);
+      setRecordPage(page);
+      setHasMoreRecords(res.hasMore === true);
+      appliedSearch.current = { recent, term, date };
       setSelected(res.rows.findIndex((row) => String(row[config.headerPk]) === String(selectedRecord.current?.[config.headerPk])));
       onStatusRef.current?.(`${res.rows.length} record(s)`);
     } else setError(res.error);
@@ -532,10 +541,9 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
   const headerGridCols: GridColumn[] = [
     { key: config.headerPk, label: "Doc No", width: 140 },
     { key: config.headerDateCol, label: "Date", format: "date", width: 100 },
-    ...(config.autoInvoiceNumber ? [{ key: "Acc_Cus_ID", label: "Customer", width: 180,
-      labelMap: Object.fromEntries((lookups.accountsReceivable ?? []).map((item) => [String(item.value), item.label])) }] : []),
+    ...(config.autoInvoiceNumber ? [{ key: "CustomerNames", label: "Customer", width: 220 }] : []),
     ...config.headerFields
-      .filter((f) => f.type === "select")
+      .filter((f) => f.type === "select" && f.col !== "Acc_Emp_ID")
       .slice(0, 2)
       .map((f) => ({
         key: f.col,
@@ -684,6 +692,17 @@ export default function MasterDetailScreen({ config, onStatus }: Props) {
               onDoubleClick={(index, row) => doSelect(index, row, true)}
               loading={loading}
             />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <button className="btn btn-sm" disabled={loading || saving || recordPage === 0} onClick={() => {
+              const criteria = appliedSearch.current;
+              if (changeSearchDate(criteria.recent ? "" : criteria.date)) void load(criteria.recent, criteria.term, criteria.date, recordPage - 1);
+            }}>Previous</button>
+            <span>{loading ? "Loading…" : `Page ${recordPage + 1} · ${headers.length} records`}</span>
+            <button className="btn btn-sm" disabled={loading || saving || !hasMoreRecords} onClick={() => {
+              const criteria = appliedSearch.current;
+              if (changeSearchDate(criteria.recent ? "" : criteria.date)) void load(criteria.recent, criteria.term, criteria.date, recordPage + 1);
+            }}>Next</button>
           </div>
         </div>
   );

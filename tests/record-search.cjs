@@ -6,10 +6,14 @@ const exportsObject = {};
 let captured;
 let responseRows=[];const calls=[];
 const columns = [['S_Inv_ID','varchar'],['S_Inv_date','datetime'],['Acc_Cus_ID','int'],['G_Total','money'],['Descs','text'],['Photo','image']].map(([name,dataType])=>({name,dataType}));
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText, {
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText, {
   exports: exportsObject,
   require: name => ({
-    './db': {query: async (sql,params) => {captured={sql,params};calls.push(captured);return responseRows; }},
+    './db': {query: async (sql,params) => {captured={sql,params};calls.push(captured);if(sql.includes('AS customerName')) { assert.ok(sql.includes('ORDER BY invoiceId, customerId')); assert.ok(sql.includes('FROM Sales_Invoice D')); assert.ok(!sql.includes('SELECT DISTINCT')); return [
+      {invoiceId:'SI26-11-0394',customerId:15,customerName:'Buyer Ali'},
+      {invoiceId:'SI26-11-0394',customerId:16,customerName:'Buyer Karim'},
+      {invoiceId:'SI26-11-0394',customerId:15,customerName:'Buyer Ali'},
+     ]; } return responseRows; }},
     './meta': {getTableMeta:async()=>({columns,primaryKey:['S_Inv_ID']})},
     './sql': {ident: name => {assert.match(name,/^[A-Za-z_][A-Za-z0-9_]*$/);return `[${name}]`;}, isValidIdentifier:name=>/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)},
   })[name],
@@ -54,6 +58,11 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/crud.ts','utf8'), {co
   const missing=await exportsObject.listRows('Sales_Invoice',{search:'SI26-11-0394'});
   assert.equal(missing.length,0);assert.equal(calls.length,beforeMissing+1,'A missing complete invoice number must never run broad history search.');
   assert.equal(captured.params.exactNumber,'SI26-11-0394');
+  responseRows=[{S_Inv_ID:'SI26-11-0394'}];
+  const buyers=await exportsObject.listRows('Sales_Invoice',{search:'SI26-11-0394'});
+  assert.equal(buyers[0].CustomerNames,'Buyer Ali, Buyer Karim');
+  assert.deepEqual(Object.values(captured.params),['SI26-11-0394']);
+  responseRows=[];
   await exportsObject.listRows('Sales_Invoice',{});
   assert.ok(!captured.sql.includes('@q'));
   console.log('Passed record search: default fields, dates, account names, literal wildcards, filters, metadata validation and empty search.');

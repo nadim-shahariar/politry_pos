@@ -48,6 +48,33 @@ export type ListOptions = {
   filter?: { column: string; value: string | number };
 };
 
+// Resolve buyers from invoice headers only for the returned records.
+async function withInvoiceCustomers(table: string, rows: Row[]): Promise<Row[]> {
+  if (table !== "Sales_Invoice" || !rows.length) return rows;
+  if (rows.length > 1000) {
+    const result: Row[] = [];
+    for (let offset = 0; offset < rows.length; offset += 1000) {
+      result.push(...await withInvoiceCustomers(table, rows.slice(offset, offset + 1000)));
+    }
+    return result;
+  }
+  const params = Object.fromEntries(rows.map((row, index) => [`buyerInvoice${index}`, row.S_Inv_ID]));
+  const buyers = await query<{ invoiceId: string; customerId: number; customerName: string | null }>(`
+    SELECT D.S_Inv_ID AS invoiceId, D.Acc_Cus_ID AS customerId,
+      A.First_Lvl AS customerName
+    FROM Sales_Invoice D
+    LEFT JOIN Acc_Head A ON A.Acc_Head_ID = D.Acc_Cus_ID
+    WHERE D.S_Inv_ID IN (${Object.keys(params).map((key) => `@${key}`).join(", ")})
+    ORDER BY invoiceId, customerId`, params);
+  const names = new Map<string, Set<string>>();
+  for (const buyer of buyers) {
+    const key = String(buyer.invoiceId);
+    if (!names.has(key)) names.set(key, new Set());
+    names.get(key)!.add(buyer.customerName?.trim() || String(buyer.customerId));
+  }
+  return rows.map((row) => ({ ...row, CustomerNames: [...(names.get(String(row.S_Inv_ID)) ?? [])].join(", ") }));
+}
+
 export async function listRows(
   table: string,
   opts: ListOptions = {}
@@ -84,7 +111,7 @@ export async function listRows(
       { ...params, exactNumber: opts.search.trim() });
       // A complete number is an exact lookup, including when it does not exist.
       // Falling through here scanned every historical field for missing/deleted invoices.
-      return exact;
+      return withInvoiceCustomers(table, exact.slice(opts.offset ?? 0, (opts.offset ?? 0) + (opts.top ?? 500)));
     }
     // Search actual metadata columns, including IDs, amounts and ISO dates.
     const searchable = meta.columns.filter((column) =>
@@ -149,7 +176,7 @@ export async function listRows(
 
   const tieBreakers = meta.primaryKey.filter((column) => column !== orderCol).map((column) => `, ${ident(column)} ${dir}`).join("");
   const text = `SELECT ${colList} FROM ${ident(table)} ${where} ORDER BY ${ident(orderCol)} ${dir}${tieBreakers} OFFSET ${offset} ROWS FETCH NEXT ${top} ROWS ONLY OPTION (MAX_GRANT_PERCENT = 1, MAXDOP 1)`;
-  return query(text, params);
+  return withInvoiceCustomers(table, await query(text, params));
 }
 
 export async function countRows(table: string): Promise<number> {

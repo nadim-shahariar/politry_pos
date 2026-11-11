@@ -18,6 +18,7 @@ type Props = {
   /** Limit selectable accounts to the requested type. */
   restrictType?: boolean;
   multiple?: boolean;
+  keyboardSelect?: boolean;
   selectedIds?: number[];
   onSelectMultiple?: (nodes: AccountTreeNode[]) => void;
   onClose: () => void;
@@ -30,6 +31,7 @@ export default function AccountPickerDialog({
   typeId,
   restrictType = false,
   multiple = false,
+  keyboardSelect = false,
   selectedIds,
   onSelectMultiple,
   onClose,
@@ -44,14 +46,18 @@ export default function AccountPickerDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const typed = useRef({ value: "", time: 0 });
 
   useEffect(() => {
     if (!open) return;
     setChecked(new Set(selectedIds));
     setSearch("");
     setSelectedKey(null);
-    findRef.current?.focus();
-  }, [open, selectedIds]);
+    typed.current = { value: "", time: 0 };
+    if (keyboardSelect) listRef.current?.focus();
+    else findRef.current?.focus();
+  }, [open, selectedIds, keyboardSelect]);
 
   useEffect(() => {
     if (!open) return;
@@ -147,7 +153,75 @@ export default function AccountPickerDialog({
     if (t && t.children.length) setExpanded((p) => new Set(p).add(`t${typeId}`));
   }, [open, typeId, nodeMap]);
 
+  const keyboardAccounts = useMemo(() => keyboardSelect
+    ? [...leaves].sort((a, b) => a.label.localeCompare(b.label)) : [], [leaves, keyboardSelect]);
+
+  useEffect(() => {
+    if (!open || !keyboardSelect || loading) return;
+    setSelectedKey((key) => keyboardAccounts.some((node) => node.key === key) ? key : keyboardAccounts[0]?.key ?? null);
+  }, [open, keyboardSelect, keyboardAccounts, loading]);
+
+  useEffect(() => {
+    if (!open || !keyboardSelect) return;
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [open, keyboardSelect, selectedKey]);
+
   if (!open) return null;
+
+  if (keyboardSelect && !multiple) {
+    return <div data-save-blocker="true" className="fixed inset-0 z-[2000] flex items-center justify-center" style={{ background: "rgba(10,30,55,0.35)" }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="win-window flex flex-col" style={{ width: 760, maxWidth: "95vw", height: 560, maxHeight: "90vh" }}
+        onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+        <div className="win-titlebar flex items-center justify-between px-3 py-2"><strong>{title}</strong><button className="btn btn-sm" onClick={onClose}>✕</button></div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 bg-[#eef4fa] p-3">
+          <div className="text-xs">Type a customer name to select · ↑ ↓ Move · Enter Select</div>
+          {error && <div role="alert" className="text-red-700">{error}</div>}
+          <div ref={listRef} role="listbox" aria-label="Customers" aria-activedescendant={selectedKey ? `customer-pick-${selectedKey}` : undefined} tabIndex={0}
+            className="min-h-0 flex-1 overflow-auto border bg-white p-1"
+            onKeyDown={(event) => {
+              if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+              const index = keyboardAccounts.findIndex((node) => node.key === selectedKey);
+              if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+                event.preventDefault(); event.stopPropagation();
+                typed.current = { value: "", time: 0 };
+                const next = event.key === "Home" ? 0 : event.key === "End" ? keyboardAccounts.length - 1
+                  : index < 0 ? 0 : Math.max(0, Math.min(keyboardAccounts.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+                setSelectedKey(keyboardAccounts[next]?.key ?? null);
+              } else if (event.key === "Enter") {
+                event.preventDefault(); event.stopPropagation();
+                if (!loading && !error && selected?.head) confirm(selected);
+              } else if (event.key.length === 1 || event.key === "Backspace") {
+                event.preventDefault(); event.stopPropagation();
+                const now = Date.now();
+                const previous = now - typed.current.time < 900 ? typed.current.value : "";
+                const value = event.key === "Backspace" ? previous.slice(0, -1) : previous + event.key.toLowerCase();
+                typed.current = { value, time: now };
+                if (!value) return;
+                const repeated = [...value].every((character) => character === value[0]);
+                const prefix = repeated ? value[0] : value;
+                const ordered = repeated ? [...keyboardAccounts.slice(index + 1), ...keyboardAccounts.slice(0, index + 1)] : keyboardAccounts;
+                const match = ordered.find((node) => node.label.toLowerCase().startsWith(prefix) || (node.firstLvl ?? "").toLowerCase().startsWith(prefix));
+                if (match) setSelectedKey(match.key);
+              }
+            }}>
+            {loading ? <p>Loading…</p> : keyboardAccounts.length === 0 ? <p>No customers found.</p> : keyboardAccounts.map((node) => <div
+              id={`customer-pick-${node.key}`} key={node.key} role="option" aria-selected={node.key === selectedKey}
+              className="cursor-default rounded px-2 py-1 text-sm"
+              style={node.key === selectedKey ? { background: "#2f6bb0", color: "white" } : undefined}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => { setSelectedKey(node.key); typed.current = { value: "", time: 0 }; listRef.current?.focus(); }}
+              onDoubleClick={() => confirm(node)}>
+              {node.label}{node.firstLvl && node.firstLvl !== node.label ? ` — ${node.firstLvl}` : ""}
+            </div>)}
+          </div>
+        </div>
+        <div className="statusbar flex justify-end gap-2 p-3">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={loading || !!error || !selected?.head} onClick={() => confirm(selected)}>Select</button>
+        </div>
+      </div>
+    </div>;
+  }
 
   if (multiple) {
     const query = search.trim().toLowerCase();

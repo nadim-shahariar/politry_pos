@@ -25,16 +25,25 @@ export async function GET(
     const session = await requireApiSession();
     assertTableAccess(table, session, false);
     if ((dateCol === null) !== (date === null)) throw new Error("Select a date and date column together.");
+    const pageSizeRaw = url.searchParams.get("pageSize");
+    const pageSize = pageSizeRaw === null ? null : Number(pageSizeRaw);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 ||
+      (pageSize !== null && (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 200))) {
+      throw new Error("Invalid pagination parameters.");
+    }
     const rows = await listRows(table, {
       dateFilter: dateCol !== null && date !== null ? { column: dateCol, date } : undefined,
       search,
       searchOn,
       orderBy,
       orderDir,
-      top,
+      top: pageSize !== null ? pageSize + 1 : top,
+      offset,
       filter: filterCol && filterVal !== null ? { column: filterCol, value: filterVal } : undefined,
     });
-    return NextResponse.json({ ok: true, rows });
+    return NextResponse.json({ ok: true, rows: pageSize !== null ? rows.slice(0, pageSize) : rows,
+      ...(pageSize !== null ? { hasMore: rows.length > pageSize } : {}) });
   } catch (error) {
     return apiErrorResponse(error, 400);
   }
