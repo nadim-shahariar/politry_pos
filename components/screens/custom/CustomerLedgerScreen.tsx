@@ -300,7 +300,7 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
           </tbody>
         </table>
         <div lang="bn" style={{ marginTop: 10, fontSize: 11, lineHeight: 1.5, fontWeight: 700, breakInside: "avoid" }}>
-          <strong>বিশেষ দ্রষ্টব্য:</strong> প্রতিষ্ঠানের কোনো কর্মকর্তা বা কর্মচারীর সঙ্গে ব্যক্তিগতভাবে আর্থিক লেনদেন করলে, উক্ত লেনদেনের জন্য প্রতিষ্ঠান কোনোভাবেই দায়ী থাকবে না।
+          <strong>বি: দ্র:</strong> কোনো কর্মকর্তার সঙ্গে ব্যক্তিগত লেনদেন করলে, প্রতিষ্ঠান দায়ী থাকবে না।
         </div>
       </div>
     );
