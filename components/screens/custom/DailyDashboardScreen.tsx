@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
+import MonthlyDuesPanel from './MonthlyDuesPanel';
 import {apiGet} from '@/lib/client';
 import {printReport} from '@/lib/printing';
 import type {buildDailyDashboard} from '@/lib/dailyDashboard';
@@ -7,6 +8,7 @@ type Data=ReturnType<typeof buildDailyDashboard>;
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const number=(value:number)=>value.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 export default function DailyDashboardScreen({onStatus}:{onStatus?:(text:string)=>void}){
+  const [view,setView]=useState<'daily'|'monthly'>('daily');
   const [from,setFrom]=useState(today),[to,setTo]=useState(today);
   const [data,setData]=useState<Data|null>(null),[range,setRange]=useState<{from:string;to:string}|null>(null);
   const [loading,setLoading]=useState(false),[error,setError]=useState<string|null>(null);
@@ -27,6 +29,8 @@ export default function DailyDashboardScreen({onStatus}:{onStatus?:(text:string)
   }
   useEffect(()=>{void load(today(),today());return()=>{version.current++;request.current?.abort();};},[]);
   return <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto bg-[#eef4fa] p-3">
+    <div className="flex gap-2"><button className={`btn ${view==='daily'?'btn-primary':''}`} aria-pressed={view==='daily'} onClick={()=>setView('daily')}>দৈনিক হিসাব</button><button className={`btn ${view==='monthly'?'btn-primary':''}`} aria-pressed={view==='monthly'} onClick={()=>setView('monthly')}>মাসভিত্তিক মার্কেটের বাকি</button></div>
+    {view==='monthly'?<MonthlyDuesPanel/>:<>
     <div className="flex flex-wrap items-end gap-3"><strong className="mr-auto text-[17px] text-[#20527d]">Dashboard — দৈনিক হিসাব</strong>
       <label className="flex flex-col gap-1">From<input className="inp" type="date" value={from} onChange={e=>{invalidate();setFrom(e.target.value);}}/></label>
       <label className="flex flex-col gap-1">To<input className="inp" type="date" value={to} onChange={e=>{invalidate();setTo(e.target.value);}}/></label>
@@ -59,5 +63,6 @@ export default function DailyDashboardScreen({onStatus}:{onStatus?:(text:string)
       </tbody></table></div>
       {data.days.length>1&&<><h2 className="mb-2 font-bold">দিন অনুযায়ী হিসাব</h2><div className="overflow-x-auto"><table className="grid w-full"><thead><tr><th>Date</th><th>Sales KG</th><th>Sales Amount</th><th>Cash Received</th></tr></thead><tbody>{data.days.map(row=><tr key={row.date}><td>{row.date}</td><td className="text-right">{number(row.kg)}</td><td className="text-right">{number(row.sales)}</td><td className="text-right">{number(row.cash)}</td></tr>)}</tbody></table></div></>}
     </div>}
+    </>}
   </div>;
 }
