@@ -682,7 +682,6 @@ table.grid {
     --ledger-info-size: 13px;
     --ledger-account-size: 15px;
     --ledger-closing-size: 16px;
-    --ledger-closing-amount-size: 16px;
     width: 100%; min-width: 0; max-width: 136mm;
     padding: 0; font-size: 14px; line-height: 1.1;
   }
