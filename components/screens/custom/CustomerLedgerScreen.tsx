@@ -299,6 +299,9 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             </tr>
           </tbody>
         </table>
+        <div lang="bn" style={{ marginTop: 10, fontSize: 11, lineHeight: 1.5, fontWeight: 400, breakInside: "avoid" }}>
+          <strong>বিশেষ দ্রষ্টব্য:</strong> প্রতিষ্ঠানের কোনো কর্মকর্তা বা কর্মচারীর সঙ্গে ব্যক্তিগতভাবে আর্থিক লেনদেন করলে, উক্ত লেনদেনের জন্য প্রতিষ্ঠান কোনোভাবেই দায়ী থাকবে না।
+        </div>
       </div>
     );
   }
