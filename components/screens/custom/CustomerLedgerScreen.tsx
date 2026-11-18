@@ -295,11 +295,11 @@ export default function CustomerLedgerScreen({ onStatus }: Props) {
             ))}
             <tr className="ledger-closing">
               <td colSpan={3} style={{ ...cellStyle(1, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 2, paddingBottom: 2 }}>{tr("Closing Balance")}</td>
-              <td colSpan={3} style={{ ...cellStyle(5, true), fontWeight: 800, fontSize: "var(--ledger-closing-size, 14px)", paddingTop: 2, paddingBottom: 2, whiteSpace: "nowrap", overflowWrap: "normal" }}>{amount(running)}</td>
+              <td colSpan={3} style={{ ...cellStyle(5, true), fontWeight: 900, fontSize: "var(--ledger-closing-amount-size, var(--ledger-closing-size, 14px))", lineHeight: 1.3, paddingTop: 5, paddingBottom: 5, whiteSpace: "nowrap", overflowWrap: "normal" }}>{amount(running)}</td>
             </tr>
           </tbody>
         </table>
-        <div lang="bn" style={{ marginTop: 10, fontSize: 11, lineHeight: 1.5, fontWeight: 400, breakInside: "avoid" }}>
+        <div lang="bn" style={{ marginTop: 10, fontSize: 11, lineHeight: 1.5, fontWeight: 700, breakInside: "avoid" }}>
           <strong>বিশেষ দ্রষ্টব্য:</strong> প্রতিষ্ঠানের কোনো কর্মকর্তা বা কর্মচারীর সঙ্গে ব্যক্তিগতভাবে আর্থিক লেনদেন করলে, উক্ত লেনদেনের জন্য প্রতিষ্ঠান কোনোভাবেই দায়ী থাকবে না।
         </div>
       </div>
