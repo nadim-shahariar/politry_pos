@@ -127,7 +127,7 @@ async function clearDocumentPostings(run: Run, config: MasterDetailConfig, key: 
 
 /** Amount-only cash receipt edits can preserve both detail and ledger identities.
  * Refuse ambiguous or inconsistent legacy postings instead of guessing a mapping.
- * Other edit types still use the existing reposting path.
+ * Unsupported cash edits are rejected rather than rebuilding existing postings.
  */
 async function editCashAmounts(
   run: Run, headerMeta: TableMeta, detailMeta: TableMeta,
@@ -138,9 +138,19 @@ async function editCashAmounts(
   const same = (a: unknown,b: unknown) => String(a ?? "") === String(b ?? "");
   const sameField = (meta: TableMeta, field: string, a: unknown,b: unknown) => {
     const col = meta.columns.find(c => c.name === field);
+    if (b === undefined) return true; // omitted optional field is not an edit
     if (col && DATE_TYPES.has(col.dataType) && a != null && b != null && a !== "" && b !== "") {
-      return new Date(String(a)).getTime() === new Date(String(b)).getTime();
+      const oldDate = new Date(String(a)), newDate = new Date(String(b));
+      if (typeof b === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b)) {
+        return Number.isFinite(oldDate.getTime()) && oldDate.toISOString().slice(0,10) === b;
+      }
+      return oldDate.getTime() === newDate.getTime();
     }
+    if (col?.dataType === "bit") {
+      const bit = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
+      return bit(a) === bit(b);
+    }
+    if (col && NUMERIC_TYPES.has(col.dataType) && a != null && b != null && a !== "" && b !== "") return Number(a) === Number(b);
     return same(a,b);
   };
   if (!oldHeader || oldLines.length !== details.length || details.some(line => line.Sr_No == null)) return false;
@@ -282,8 +292,10 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
         if (!found.length) throw new Error("Credit account must be an Accounts Receivable account.");
       }
     }
-    if (input.mode === "edit" && config.headerTable === "Credit_Voucher_Cash" &&
-        await editCashAmounts(run, headerMeta, detailMeta, key, values, details)) {
+    if (input.mode === "edit" && config.headerTable === "Credit_Voucher_Cash") {
+      if (!await editCashAmounts(run, headerMeta, detailMeta, key, values, details)) {
+        throw new Error("This cash voucher edit cannot preserve its existing posting sequence. Reload the voucher; only existing line amount edits are currently supported. No changes were saved.");
+      }
       const row = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WHERE CC_Voucher_ID=@documentKey;", { documentKey:key })).recordset[0];
       if (!row) throw new Error("Document could not be saved.");
       return { row, key };
