@@ -168,10 +168,14 @@ async function editCashAmounts(
   if (!changed.length) return true;
   // Do not assume that UPDATE triggers are harmless. This targeted path needs
   // a separate review if the deployed legacy database has any such triggers.
-  const triggers = (await run(`SELECT T.name FROM sys.triggers T JOIN sys.trigger_events E ON E.object_id=T.object_id
+  const triggers = (await run(`SELECT T.name, T.parent_id, OBJECT_ID('dbo.Credit_Voucher_Cash_Detail') AS cashDetailId, OBJECT_DEFINITION(T.object_id) AS definition FROM sys.triggers T JOIN sys.trigger_events E ON E.object_id=T.object_id
     WHERE T.is_disabled=0 AND E.type_desc='UPDATE' AND T.parent_id IN
     (OBJECT_ID('dbo.Credit_Voucher_Cash'),OBJECT_ID('dbo.Credit_Voucher_Cash_Detail'),OBJECT_ID('dbo.Ledger'));`)).recordset;
-  if (triggers.length) throw new Error("Cash edit requires review of enabled SQL UPDATE triggers; no changes were saved.");
+  const triggerHandlesPosting = triggers.length === 1 &&
+    triggers[0].name === "trgCreditVoucherCashUpdate" &&
+    triggers[0].parent_id === triggers[0].cashDetailId &&
+    String(triggers[0].definition ?? "").includes("chicken_house_cash_amount_v2");
+  if (triggers.length && !triggerHandlesPosting) throw new Error("Apply the reviewed cash amount UPDATE trigger migration first; no changes were saved.");
   const postings = (await run("SELECT * FROM dbo.Ledger WITH (UPDLOCK,HOLDLOCK) WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey: key })).recordset;
   const cash = postings.filter(p => same(p.Acc_Head_ID,oldHeader.Acc_Dr_ID));
   const cents = (v: unknown) => Math.round(Number(v ?? 0)*100);
@@ -194,12 +198,25 @@ async function editCashAmounts(
     const amount = Number(line.Amount);
     const posting = mapped.get(String(line.Sr_No))!;
     await run("UPDATE dbo.Credit_Voucher_Cash_Detail SET Amount=@amount WHERE CC_Voucher_ID=@documentKey AND Sr_No=@serial;", { documentKey:key,serial:line.Sr_No,amount });
-    await run("UPDATE dbo.Ledger SET CR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:posting.Ledger_ID,amount });
+    if (!triggerHandlesPosting) await run("UPDATE dbo.Ledger SET CR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:posting.Ledger_ID,amount });
   }
-  await run("UPDATE dbo.Credit_Voucher_Cash SET Amount=@amount WHERE CC_Voucher_ID=@documentKey;", { documentKey:key,amount:values.Amount });
-  await run("UPDATE dbo.Ledger SET DR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:cash[0].Ledger_ID,amount:values.Amount });
+  if (!triggerHandlesPosting) {
+    await run("UPDATE dbo.Credit_Voucher_Cash SET Amount=@amount WHERE CC_Voucher_ID=@documentKey;", { documentKey:key,amount:values.Amount });
+    await run("UPDATE dbo.Ledger SET DR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:cash[0].Ledger_ID,amount:values.Amount });
+  }
+  const expected = new Map(details.map(line => [String(mapped.get(String(line.Sr_No))!.Ledger_ID), cents(line.Amount)]));
+  const savedHeader = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WHERE CC_Voucher_ID=@documentKey;", { documentKey:key })).recordset[0];
+  const savedLines = (await run("SELECT * FROM dbo.Credit_Voucher_Cash_Detail WHERE CC_Voucher_ID=@documentKey ORDER BY Sr_No;", { documentKey:key })).recordset;
+  const expectedLines = new Map(details.map(line => [String(line.Sr_No), cents(line.Amount)]));
+  if (!savedHeader || cents(savedHeader.Amount)!==cents(values.Amount) || savedLines.length!==details.length ||
+      savedLines.some(line=>expectedLines.get(String(line.Sr_No))!==cents(line.Amount))) {
+    throw new Error("Cash source verification failed; changes rolled back.");
+  }
   const after = (await run("SELECT * FROM dbo.Ledger WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey:key })).recordset;
-  if (after.length!==postings.length || after.some((p,i)=>!same(p.Ledger_ID,postings[i].Ledger_ID)) ||
+  if (after.length!==postings.length || after.some((p,i)=>!same(p.Ledger_ID,postings[i].Ledger_ID) || !same(p.Acc_Head_ID,postings[i].Acc_Head_ID) ||
+        (same(p.Ledger_ID,cash[0].Ledger_ID)
+          ? cents(p.DR)!==cents(values.Amount) || cents(p.CR)!==0
+          : cents(p.DR)!==0 || cents(p.CR)!==expected.get(String(p.Ledger_ID)))) ||
       after.reduce((n,p)=>n+cents(p.DR)-cents(p.CR),0)!==0) {
     throw new Error("Cash edit verification failed; changes rolled back.");
   }
