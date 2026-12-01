@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireApiSession, apiErrorResponse } from "@/lib/apiAuth";
 import { parseLedgerCriteria, type LedgerCriteria } from "@/lib/ledgerCriteria";
+import { ledgerHasSeqNo, ledgerOrderBy } from "@/lib/ledgerSequence";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,7 @@ export async function GET(req: Request) {
       { account, from, item }
     ) : [];
 
+    const hasSeqNo = await ledgerHasSeqNo();
     const rows = await query<{
       Ledger_ID: number;
       Voucher_ID: string | null;
@@ -109,7 +111,7 @@ export async function GET(req: Request) {
          AND (@from IS NULL OR L.Voucher_Date >= @from)
          AND (@toExclusive IS NULL OR L.Voucher_Date < @toExclusive)
          AND (@item IS NULL OR L.Acc_Item_Sales_ID = @item)
-       ORDER BY L.Voucher_Date, L.Ledger_ID OPTION (RECOMPILE)`,
+       ORDER BY ${ledgerOrderBy(hasSeqNo, "ASC", "L")} OPTION (RECOMPILE)`,
       { account, from, toExclusive, item }
     );
 

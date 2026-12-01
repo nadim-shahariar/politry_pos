@@ -46,14 +46,22 @@ const metas = {
     column('Sr_No','numeric'), column('S_Inv_ID'), column('Qty','numeric'), column('Sales_Price','money'), column('Product_Discount','money'),
     column('Acc_Item_Sales_ID','numeric'), column('Godown_ID','numeric'), column('Status'), column('Descs'),
   ] },
+  Ledger: { table: 'Ledger', primaryKey: ['Ledger_ID'], columns: [
+    column('Ledger_ID','numeric'), column('Seq_No','numeric'),
+  ] },
 };
-function harness({ failDetail = false, failDeleteHeader = false, duplicate = false, missing = false, maxSerial = 10 } = {}) {
+function harness({ failDetail = false, failDeleteHeader = false, duplicate = false, missing = false, maxSerial = 10, withSeq = true, originalSeq = 100 } = {}) {
+  const harnessMetas = withSeq ? metas : {
+    ...metas,
+    Ledger: { ...metas.Ledger, columns: metas.Ledger.columns.filter((col) => col.name !== 'Seq_No') },
+  };
   const initialHeader = { CC_Voucher_ID: 'CC001', Voucher_Date: '2026-11-08', Amount: 50, Particulars: 'original' };
   const initialDetail = { Sr_No: 10, CC_Voucher_ID: 'CC001', Acc_Cr_ID: 1510001, Amount: 50, Particulars: 'original line' };
   const headers = new Map(missing ? [] : [['CC001', structuredClone(initialHeader)]]);
   const details = new Map([[10, structuredClone(initialDetail)]]);
   let ledger = [{ account: 1510001, dr: 0, cr: 100 }, { account: 1110001, dr: 100, cr: 0 }];
   let commits = 0, rollbacks = 0, snapshot, detailInserts = 0;
+  const seqUpdates = [];
   const calls = [];
   class Transaction {
     async begin(level) { assert.equal(level, 'SERIALIZABLE'); snapshot = [structuredClone(headers), structuredClone(details), structuredClone(ledger)]; }
@@ -73,6 +81,12 @@ function harness({ failDetail = false, failDeleteHeader = false, duplicate = fal
       const params = this.params;
       calls.push({ text, params });
       if (text.startsWith('SELECT Acc_Head_ID')) return { recordset: params.account === 999 ? [] : [{ Acc_Head_ID: params.account }] };
+      if (text.startsWith('SELECT MIN(ISNULL(Seq_No, Ledger_ID))')) return { recordset: [{ seq: originalSeq }] };
+      if (text.startsWith('UPDATE dbo.Ledger SET Seq_No=@seq')) {
+        assert.ok(params.documentKey, 'Sequence update must target the saved voucher.');
+        seqUpdates.push({ documentKey: params.documentKey, seq: params.seq, at: calls.length });
+        return { recordset: [], rowsAffected: [1] };
+      }
       if (text.startsWith('SELECT CC_Voucher_ID AS voucherNo')) return { recordset: [...headers.keys()].map((voucherNo) => ({ voucherNo })) };
       if (text.startsWith('SELECT [CC_Voucher_ID]')) return { recordset: duplicate ? [initialHeader] : headers.has(params.documentKey) ? [headers.get(params.documentKey)] : [] };
       if (text.includes('AS maxSerial')) return { recordset: [{ maxSerial: Math.max(maxSerial, ...details.keys()) }] };
@@ -118,11 +132,12 @@ function harness({ failDetail = false, failDeleteHeader = false, duplicate = fal
     './entryValidation': load('lib/entryValidation.ts', {}),
     './voucherNumber': load('lib/voucherNumber.ts', {}),
     'mssql': { Transaction, Request, ISOLATION_LEVEL: { SERIALIZABLE: 'SERIALIZABLE' } },
-    './db': { getPool: async () => ({}) }, './meta': { getTableMeta: async (table) => metas[table] },
+    './db': { getPool: async () => ({}) }, './meta': { getTableMeta: async (table) => harnessMetas[table] },
     './crud': { coerceValue }, './sql': { ident: (name) => `[${name}]` }, './discounts': discounts,
+    './ledgerSequence': { ledgerHasSeqNo: async () => withSeq },
     './screens/transactions': { TRANSACTIONS },
   });
-  return { ...service, headers, details, calls, initialHeader, initialDetail, ledger: () => ledger, state: () => ({ commits, rollbacks }) };
+  return { ...service, headers, details, calls, initialHeader, initialDetail, ledger: () => ledger, seqUpdates: () => seqUpdates, state: () => ({ commits, rollbacks }) };
 }
 const edit = { mode: 'edit', originalKey: 'CC001', values: { CC_Voucher_ID: 'CC001', Voucher_Date: '2026-11-08', Acc_Dr_ID: 1110001, Particulars: 'edited' },
   details: [{ Acc_Cr_ID: 1510001, Amount: 75, Particulars: 'first' }, { Acc_Cr_ID: 1510002, Amount: 25, Particulars: 'second' }] };
@@ -144,6 +159,18 @@ const edit = { mode: 'edit', originalKey: 'CC001', values: { CC_Voucher_ID: 'CC0
     assert.equal(success.ledger().find(row => row.account === 1110001).dr, 100, 'Repeat edits must rebuild rather than accumulate cash debit.');
     assert.equal(success.ledger().reduce((sum, row) => sum + row.dr - row.cr, 0), 0);
   }
+  assert.equal(success.seqUpdates().length, 3, 'Every edit must restore the original ledger position.');
+  assert.ok(success.seqUpdates().every((update) => update.seq === 100), 'The position must not drift on repeated edits.');
+  const seqSelect = success.calls.findIndex((call) => call.text.startsWith('SELECT MIN(ISNULL(Seq_No, Ledger_ID))'));
+  const firstLedgerDelete = success.calls.findIndex((call) => call.text.startsWith('DELETE FROM') && call.text.includes('[Ledger]'));
+  assert.ok(seqSelect > -1 && seqSelect < firstLedgerDelete, 'Read the voucher position before deleting the old postings.');
+  const seqUpdate = success.calls.findIndex((call) => call.text.startsWith('UPDATE dbo.Ledger SET Seq_No=@seq'));
+  assert.ok(seqUpdate > firstLedgerDelete, 'Restore the voucher position after the postings are rebuilt.');
+
+  const noSeq = harness({ withSeq: false });
+  await assert.rejects(noSeq.saveDocument('creditVoucherCash', edit), /ledger sequence migration/);
+  assert.equal(noSeq.headers.get('CC001').Particulars, 'original', 'Without the ordering column the edit must be refused.');
+  assert.equal(noSeq.seqUpdates().length, 0);
   const numbered = harness();
   const created = await numbered.saveDocument('creditVoucherCash', { ...edit, mode: 'new', autoNumber: true });
   assert.equal(created.key, 'CC002');

@@ -42,6 +42,8 @@ Search runs on **Find** or **Enter**. A complete invoice/voucher number uses an 
 
 Apply [the document lookup index migration](migrations/20261111_document_lookup_indexes.sql) against the application database for ordered recent lists and voucher/detail lookups. It is safe to rerun and changes no business records. These indexes were applied to `lastone` during the November 11 repair.
 
+Apply [the ledger sequence migration](migrations/20261201_ledger_sequence.sql) so an edited voucher keeps its place in the customer ledger. It adds a nullable `Ledger.Seq_No` column, rewrites no rows, and is safe to rerun. The customer ledger is ordered by `Voucher_Date`, then `ISNULL(Seq_No, Ledger_ID)`, then `Ledger_ID`. Legacy detail triggers assign `Ledger_ID` as `MAX(Ledger_ID) + 1`, so re-posting an existing voucher gives it new ids; the save path copies the voucher's first posting position into `Seq_No` so the entry stays where it was entered. Without the column the report falls back to `Ledger_ID` and cash voucher edits are refused rather than silently reordering. It was applied to `lastone` on December 1, 2026. Restart the server after applying it, because table metadata is cached per process.
+
 For already-deleted invoices with orphan ledger/stock postings, or verified repeated cash voucher postings, the guarded repair tool defaults to a dry run:
 
 ```sh

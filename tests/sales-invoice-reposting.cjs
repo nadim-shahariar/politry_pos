@@ -45,7 +45,7 @@ function harness(fail=false){
   './meta':{getTableMeta:async table=>({table,primaryKey:[table===config.headerTable?'S_Inv_ID':'Sr_No'],columns:(table===config.headerTable?headerCols:detailCols).map(col)})},
   './crud':{coerceValue:load('lib/crud.ts',{'./db':{},'./meta':{},'./sql':{}}).coerceValue},
   './sql':{ident:n=>`[${n}]`},'./entryValidation':load('lib/entryValidation.ts'),
-  './discounts':load('lib/discounts.ts'),'./screens/transactions':{TRANSACTIONS},'./voucherNumber':{},
+  './discounts':load('lib/discounts.ts'),'./screens/transactions':{TRANSACTIONS},'./voucherNumber':{},'./ledgerSequence':{ledgerHasSeqNo:async()=>false},
  });
  return{...service,state:()=>({header,details,ledger,stock,commits,rollbacks}),calls};
 }

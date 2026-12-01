@@ -12,6 +12,11 @@ function load(file, dependencies = {}) {
   return exports;
 }
 const { parseLedgerCriteria } = load('lib/ledgerCriteria.ts');
+const ledgerSequence = load('lib/ledgerSequence.ts', {
+  './meta': { getTableMeta: async () => ({ columns: [{ name: 'Ledger_ID' }, { name: 'Seq_No' }] }) },
+});
+assert.equal(ledgerSequence.ledgerOrderBy(true, 'ASC', 'L'), 'L.Voucher_Date ASC, ISNULL(L.Seq_No, L.Ledger_ID) ASC, L.Ledger_ID ASC');
+assert.equal(ledgerSequence.ledgerOrderBy(false, 'DESC', ''), 'Voucher_Date DESC, Ledger_ID DESC');
 const valid = parseLedgerCriteria(new URLSearchParams('account=1510001&item=5120025&from=2026-11-01&to=2026-11-08'));
 assert.equal(valid.toExclusive.toISOString(), '2026-11-09T00:00:00.000Z');
 assert.equal(valid.from.toISOString(), '2026-11-01T00:00:00.000Z');
@@ -36,6 +41,7 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
     apiErrorResponse: (error, fallback) => ({ body: { ok: false, error: error.message }, status: error.status ?? fallback }),
   },
   '@/lib/ledgerCriteria': { parseLedgerCriteria },
+  '@/lib/ledgerSequence': ledgerSequence,
   '@/lib/db': { query: async (sql, params) => {
     calls.push({ sql, params });
     if (sql.includes("AS salePostingCount")) {
@@ -63,6 +69,9 @@ const { GET } = load('app/api/reports/customerLedger/route.ts', {
   assert.equal(response.body.openingBalance, 100, 'Opening balance excludes other items.');
   assert.equal(response.body.rows.length, 1);
   assert.equal(response.body.rows[0].Ledger_ID, 3, 'Transactions late on the To date are included.');
+  const rowsCall = calls.find((call) => call.sql.includes('FROM Ledger L'));
+  assert.ok(rowsCall.sql.includes('ORDER BY L.Voucher_Date ASC, ISNULL(L.Seq_No, L.Ledger_ID) ASC, L.Ledger_ID ASC'),
+    'The ledger must keep each voucher at the position where it was first posted.');
   const scopedAudit=calls.find(call=>call.sql.includes('WITH SelectedInvoices AS'));
   assert.deepEqual(Object.values(scopedAudit.params),['SI26-11-0401'],'Audit must inspect only vouchers displayed in the report.');
 

@@ -5,6 +5,7 @@ import { getPool } from "./db";
 import { getTableMeta, type ColumnMeta, type TableMeta } from "./meta";
 import { coerceValue } from "./crud";
 import { ident } from "./sql";
+import { ledgerHasSeqNo } from "./ledgerSequence";
 import { getLineAmounts } from "./discounts";
 import { TRANSACTIONS, type MasterDetailConfig } from "./screens/transactions";
 
@@ -125,104 +126,6 @@ async function clearDocumentPostings(run: Run, config: MasterDetailConfig, key: 
 }
 
 
-/** Amount-only cash receipt edits can preserve both detail and ledger identities.
- * Refuse ambiguous or inconsistent legacy postings instead of guessing a mapping.
- * Unsupported cash edits are rejected rather than rebuilding existing postings.
- */
-async function editCashAmounts(
-  run: Run, headerMeta: TableMeta, detailMeta: TableMeta,
-  key: unknown, values: Record<string, unknown>, details: Record<string, unknown>[],
-): Promise<boolean> {
-  const oldHeader = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WITH (UPDLOCK,HOLDLOCK) WHERE CC_Voucher_ID=@documentKey;", { documentKey: key })).recordset[0];
-  const oldLines = (await run("SELECT * FROM dbo.Credit_Voucher_Cash_Detail WITH (UPDLOCK,HOLDLOCK) WHERE CC_Voucher_ID=@documentKey ORDER BY Sr_No;", { documentKey: key })).recordset;
-  const same = (a: unknown,b: unknown) => String(a ?? "") === String(b ?? "");
-  const sameField = (meta: TableMeta, field: string, a: unknown,b: unknown) => {
-    const col = meta.columns.find(c => c.name === field);
-    if (b === undefined) return true; // omitted optional field is not an edit
-    if (col && DATE_TYPES.has(col.dataType) && a != null && b != null && a !== "" && b !== "") {
-      const oldDate = new Date(String(a)), newDate = new Date(String(b));
-      if (typeof b === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b)) {
-        return Number.isFinite(oldDate.getTime()) && oldDate.toISOString().slice(0,10) === b;
-      }
-      return oldDate.getTime() === newDate.getTime();
-    }
-    if (col?.dataType === "bit") {
-      const bit = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
-      return bit(a) === bit(b);
-    }
-    if (col && NUMERIC_TYPES.has(col.dataType) && a != null && b != null && a !== "" && b !== "") return Number(a) === Number(b);
-    return same(a,b);
-  };
-  if (!oldHeader || oldLines.length !== details.length || details.some(line => line.Sr_No == null)) return false;
-  if (Object.keys(values).some(field => field !== "Amount" && !sameField(headerMeta,field,oldHeader[field],values[field]))) return false;
-  const oldById = new Map(oldLines.map(line => [String(line.Sr_No),line]));
-  const seen = new Set<string>();
-  for (const line of details) {
-    const id = String(line.Sr_No);
-    const old = oldById.get(id);
-    if (!old || seen.has(id)) throw new Error("Invalid or duplicate cash receipt line ID. Reload the voucher.");
-    seen.add(id);
-    if (Object.keys(line).some(field => field !== "Amount" && field !== "Sr_No" && !sameField(detailMeta,field,old[field],line[field]))) return false;
-  }
-  const changed = details.filter(line => Number(line.Amount) !== Number(oldById.get(String(line.Sr_No))!.Amount));
-  if (!changed.length) return true;
-  // Do not assume that UPDATE triggers are harmless. This targeted path needs
-  // a separate review if the deployed legacy database has any such triggers.
-  const triggers = (await run(`SELECT T.name, T.parent_id, OBJECT_ID('dbo.Credit_Voucher_Cash_Detail') AS cashDetailId, OBJECT_DEFINITION(T.object_id) AS definition FROM sys.triggers T JOIN sys.trigger_events E ON E.object_id=T.object_id
-    WHERE T.is_disabled=0 AND E.type_desc='UPDATE' AND T.parent_id IN
-    (OBJECT_ID('dbo.Credit_Voucher_Cash'),OBJECT_ID('dbo.Credit_Voucher_Cash_Detail'),OBJECT_ID('dbo.Ledger'));`)).recordset;
-  const triggerHandlesPosting = triggers.length === 1 &&
-    triggers[0].name === "trgCreditVoucherCashUpdate" &&
-    triggers[0].parent_id === triggers[0].cashDetailId &&
-    String(triggers[0].definition ?? "").includes("chicken_house_cash_amount_v2");
-  if (triggers.length && !triggerHandlesPosting) throw new Error("Apply the reviewed cash amount UPDATE trigger migration first; no changes were saved.");
-  const postings = (await run("SELECT * FROM dbo.Ledger WITH (UPDLOCK,HOLDLOCK) WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey: key })).recordset;
-  const cash = postings.filter(p => same(p.Acc_Head_ID,oldHeader.Acc_Dr_ID));
-  const cents = (v: unknown) => Math.round(Number(v ?? 0)*100);
-  const oldTotal = oldLines.reduce((n,line)=>n+cents(line.Amount),0);
-  if (cash.length !== 1 || postings.length !== oldLines.length+1 ||
-      cents(cash[0].CR)!==0 || cents(cash[0].DR)!==oldTotal || cents(oldHeader.Amount)!==oldTotal) {
-    throw new Error("Unexpected cash voucher postings. No changes were saved.");
-  }
-  const mapped = new Map<string,Record<string,unknown>>();
-  const used = new Set<string>();
-  for (const old of oldLines) {
-    const matches = postings.filter(p => !same(p.Acc_Head_ID,oldHeader.Acc_Dr_ID) && same(p.Acc_Head_ID,old.Acc_Cr_ID) &&
-      cents(p.DR)===0 && cents(p.CR)===cents(old.Amount));
-    // Identical receipts cannot safely be tied to a particular ledger identity.
-    if (matches.length !== 1 || used.has(String(matches[0].Ledger_ID))) throw new Error("Ambiguous cash receipt postings; no changes were saved.");
-    used.add(String(matches[0].Ledger_ID));
-    mapped.set(String(old.Sr_No),matches[0]);
-  }
-  for (const line of changed) {
-    const amount = Number(line.Amount);
-    const posting = mapped.get(String(line.Sr_No))!;
-    await run("UPDATE dbo.Credit_Voucher_Cash_Detail SET Amount=@amount WHERE CC_Voucher_ID=@documentKey AND Sr_No=@serial;", { documentKey:key,serial:line.Sr_No,amount });
-    if (!triggerHandlesPosting) await run("UPDATE dbo.Ledger SET CR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:posting.Ledger_ID,amount });
-  }
-  if (!triggerHandlesPosting) {
-    await run("UPDATE dbo.Credit_Voucher_Cash SET Amount=@amount WHERE CC_Voucher_ID=@documentKey;", { documentKey:key,amount:values.Amount });
-    await run("UPDATE dbo.Ledger SET DR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:cash[0].Ledger_ID,amount:values.Amount });
-  }
-  const expected = new Map(details.map(line => [String(mapped.get(String(line.Sr_No))!.Ledger_ID), cents(line.Amount)]));
-  const savedHeader = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WHERE CC_Voucher_ID=@documentKey;", { documentKey:key })).recordset[0];
-  const savedLines = (await run("SELECT * FROM dbo.Credit_Voucher_Cash_Detail WHERE CC_Voucher_ID=@documentKey ORDER BY Sr_No;", { documentKey:key })).recordset;
-  const expectedLines = new Map(details.map(line => [String(line.Sr_No), cents(line.Amount)]));
-  if (!savedHeader || cents(savedHeader.Amount)!==cents(values.Amount) || savedLines.length!==details.length ||
-      savedLines.some(line=>expectedLines.get(String(line.Sr_No))!==cents(line.Amount))) {
-    throw new Error("Cash source verification failed; changes rolled back.");
-  }
-  const after = (await run("SELECT * FROM dbo.Ledger WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey:key })).recordset;
-  if (after.length!==postings.length || after.some((p,i)=>!same(p.Ledger_ID,postings[i].Ledger_ID) || !same(p.Acc_Head_ID,postings[i].Acc_Head_ID) ||
-        (same(p.Ledger_ID,cash[0].Ledger_ID)
-          ? cents(p.DR)!==cents(values.Amount) || cents(p.CR)!==0
-          : cents(p.DR)!==0 || cents(p.CR)!==expected.get(String(p.Ledger_ID)))) ||
-      after.reduce((n,p)=>n+cents(p.DR)-cents(p.CR),0)!==0) {
-    throw new Error("Cash edit verification failed; changes rolled back.");
-  }
-  return true;
-}
-
 export async function saveDocument(configKey: string, input: unknown): Promise<{ row: Record<string, unknown>; key: unknown }> {
   const config = documentConfig(configKey);
   if (!record(input) || !record(input.values) || !Array.isArray(input.details) ||
@@ -309,13 +212,18 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
         if (!found.length) throw new Error("Credit account must be an Accounts Receivable account.");
       }
     }
-    if (input.mode === "edit" && config.headerTable === "Credit_Voucher_Cash") {
-      if (!await editCashAmounts(run, headerMeta, detailMeta, key, values, details)) {
-        throw new Error("This cash voucher edit cannot preserve its existing posting sequence. Reload the voucher; only existing line amount edits are currently supported. No changes were saved.");
-      }
-      const row = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WHERE CC_Voucher_ID=@documentKey;", { documentKey:key })).recordset[0];
-      if (!row) throw new Error("Document could not be saved.");
-      return { row, key };
+    // Re-posting a document deletes its ledger rows and lets the legacy detail
+    // triggers insert replacements with new MAX(Ledger_ID)+1 values, which moved
+    // the entry to the end of its date in the customer ledger. Keep the position
+    // the voucher was first posted at in Ledger.Seq_No.
+    const hasSeqNo = input.mode === "edit" && await ledgerHasSeqNo();
+    if (input.mode === "edit" && config.headerTable === "Credit_Voucher_Cash" && !hasSeqNo) {
+      throw new Error("Cash voucher edits need the ledger sequence migration (migrations/20261201_ledger_sequence.sql). No changes were saved.");
+    }
+    let originalSeq: unknown = null;
+    if (hasSeqNo) {
+      const seqRow = (await run("SELECT MIN(ISNULL(Seq_No, Ledger_ID)) AS seq FROM dbo.Ledger WITH (UPDLOCK,HOLDLOCK) WHERE Voucher_ID=@documentKey;", { documentKey: key })).recordset[0];
+      originalSeq = seqRow?.seq ?? null;
     }
     const serialColumn = detailMeta.columns.find((column) => column.name === (config.serialCol ?? "Sr_No") && !column.identity);
     let serial = 0;
@@ -338,6 +246,9 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
         ...row, [config.detailFk]: key,
         ...(serialColumn ? { [serialColumn.name]: ++serial } : {}),
       });
+    }
+    if (hasSeqNo && originalSeq !== null && originalSeq !== undefined) {
+      await run("UPDATE dbo.Ledger SET Seq_No=@seq WHERE Voucher_ID=@documentKey;", { documentKey: key, seq: originalSeq });
     }
     const row = (await run(`SELECT * FROM [dbo].${ident(config.headerTable)} WHERE ${ident(config.headerPk)} = @documentKey;`, { documentKey: key })).recordset[0];
     if (!row) throw new Error("Document could not be saved.");
