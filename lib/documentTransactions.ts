@@ -124,6 +124,78 @@ async function clearDocumentPostings(run: Run, config: MasterDetailConfig, key: 
   }
 }
 
+
+/** Amount-only cash receipt edits can preserve both detail and ledger identities.
+ * Refuse ambiguous or inconsistent legacy postings instead of guessing a mapping.
+ * Other edit types still use the existing reposting path.
+ */
+async function editCashAmounts(
+  run: Run, headerMeta: TableMeta, detailMeta: TableMeta,
+  key: unknown, values: Record<string, unknown>, details: Record<string, unknown>[],
+): Promise<boolean> {
+  const oldHeader = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WITH (UPDLOCK,HOLDLOCK) WHERE CC_Voucher_ID=@documentKey;", { documentKey: key })).recordset[0];
+  const oldLines = (await run("SELECT * FROM dbo.Credit_Voucher_Cash_Detail WITH (UPDLOCK,HOLDLOCK) WHERE CC_Voucher_ID=@documentKey ORDER BY Sr_No;", { documentKey: key })).recordset;
+  const same = (a: unknown,b: unknown) => String(a ?? "") === String(b ?? "");
+  const sameField = (meta: TableMeta, field: string, a: unknown,b: unknown) => {
+    const col = meta.columns.find(c => c.name === field);
+    if (col && DATE_TYPES.has(col.dataType) && a != null && b != null && a !== "" && b !== "") {
+      return new Date(String(a)).getTime() === new Date(String(b)).getTime();
+    }
+    return same(a,b);
+  };
+  if (!oldHeader || oldLines.length !== details.length || details.some(line => line.Sr_No == null)) return false;
+  if (Object.keys(values).some(field => field !== "Amount" && !sameField(headerMeta,field,oldHeader[field],values[field]))) return false;
+  const oldById = new Map(oldLines.map(line => [String(line.Sr_No),line]));
+  const seen = new Set<string>();
+  for (const line of details) {
+    const id = String(line.Sr_No);
+    const old = oldById.get(id);
+    if (!old || seen.has(id)) throw new Error("Invalid or duplicate cash receipt line ID. Reload the voucher.");
+    seen.add(id);
+    if (Object.keys(line).some(field => field !== "Amount" && field !== "Sr_No" && !sameField(detailMeta,field,old[field],line[field]))) return false;
+  }
+  const changed = details.filter(line => Number(line.Amount) !== Number(oldById.get(String(line.Sr_No))!.Amount));
+  if (!changed.length) return true;
+  // Do not assume that UPDATE triggers are harmless. This targeted path needs
+  // a separate review if the deployed legacy database has any such triggers.
+  const triggers = (await run(`SELECT T.name FROM sys.triggers T JOIN sys.trigger_events E ON E.object_id=T.object_id
+    WHERE T.is_disabled=0 AND E.type_desc='UPDATE' AND T.parent_id IN
+    (OBJECT_ID('dbo.Credit_Voucher_Cash'),OBJECT_ID('dbo.Credit_Voucher_Cash_Detail'),OBJECT_ID('dbo.Ledger'));`)).recordset;
+  if (triggers.length) throw new Error("Cash edit requires review of enabled SQL UPDATE triggers; no changes were saved.");
+  const postings = (await run("SELECT * FROM dbo.Ledger WITH (UPDLOCK,HOLDLOCK) WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey: key })).recordset;
+  const cash = postings.filter(p => same(p.Acc_Head_ID,oldHeader.Acc_Dr_ID));
+  const cents = (v: unknown) => Math.round(Number(v ?? 0)*100);
+  const oldTotal = oldLines.reduce((n,line)=>n+cents(line.Amount),0);
+  if (cash.length !== 1 || postings.length !== oldLines.length+1 ||
+      cents(cash[0].CR)!==0 || cents(cash[0].DR)!==oldTotal || cents(oldHeader.Amount)!==oldTotal) {
+    throw new Error("Unexpected cash voucher postings. No changes were saved.");
+  }
+  const mapped = new Map<string,Record<string,unknown>>();
+  const used = new Set<string>();
+  for (const old of oldLines) {
+    const matches = postings.filter(p => !same(p.Acc_Head_ID,oldHeader.Acc_Dr_ID) && same(p.Acc_Head_ID,old.Acc_Cr_ID) &&
+      cents(p.DR)===0 && cents(p.CR)===cents(old.Amount));
+    // Identical receipts cannot safely be tied to a particular ledger identity.
+    if (matches.length !== 1 || used.has(String(matches[0].Ledger_ID))) throw new Error("Ambiguous cash receipt postings; no changes were saved.");
+    used.add(String(matches[0].Ledger_ID));
+    mapped.set(String(old.Sr_No),matches[0]);
+  }
+  for (const line of changed) {
+    const amount = Number(line.Amount);
+    const posting = mapped.get(String(line.Sr_No))!;
+    await run("UPDATE dbo.Credit_Voucher_Cash_Detail SET Amount=@amount WHERE CC_Voucher_ID=@documentKey AND Sr_No=@serial;", { documentKey:key,serial:line.Sr_No,amount });
+    await run("UPDATE dbo.Ledger SET CR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:posting.Ledger_ID,amount });
+  }
+  await run("UPDATE dbo.Credit_Voucher_Cash SET Amount=@amount WHERE CC_Voucher_ID=@documentKey;", { documentKey:key,amount:values.Amount });
+  await run("UPDATE dbo.Ledger SET DR=@amount WHERE Voucher_ID=@documentKey AND Ledger_ID=@ledgerId;", { documentKey:key,ledgerId:cash[0].Ledger_ID,amount:values.Amount });
+  const after = (await run("SELECT * FROM dbo.Ledger WHERE Voucher_ID=@documentKey ORDER BY Ledger_ID;", { documentKey:key })).recordset;
+  if (after.length!==postings.length || after.some((p,i)=>!same(p.Ledger_ID,postings[i].Ledger_ID)) ||
+      after.reduce((n,p)=>n+cents(p.DR)-cents(p.CR),0)!==0) {
+    throw new Error("Cash edit verification failed; changes rolled back.");
+  }
+  return true;
+}
+
 export async function saveDocument(configKey: string, input: unknown): Promise<{ row: Record<string, unknown>; key: unknown }> {
   const config = documentConfig(configKey);
   if (!record(input) || !record(input.values) || !Array.isArray(input.details) ||
@@ -164,6 +236,7 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     if (config.autoInvoiceNumber) {
       row.Product_Discount = getLineAmounts(row.Qty, row.Sales_Price, row.Product_Discount).discount;
     }
+    if (config.headerTable === "Credit_Voucher_Cash" && input.mode === "edit" && candidate.Sr_No != null) row.Sr_No = candidate.Sr_No;
     validateDocumentLine(config, row, index);
     details.push(row);
   }
@@ -208,6 +281,12 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
         const found = (await run("SELECT Acc_Head_ID FROM Acc_Head WHERE Acc_Head_ID = @account AND Acc_Type_ID = 15;", { account })).recordset;
         if (!found.length) throw new Error("Credit account must be an Accounts Receivable account.");
       }
+    }
+    if (input.mode === "edit" && config.headerTable === "Credit_Voucher_Cash" &&
+        await editCashAmounts(run, headerMeta, detailMeta, key, values, details)) {
+      const row = (await run("SELECT * FROM dbo.Credit_Voucher_Cash WHERE CC_Voucher_ID=@documentKey;", { documentKey:key })).recordset[0];
+      if (!row) throw new Error("Document could not be saved.");
+      return { row, key };
     }
     const serialColumn = detailMeta.columns.find((column) => column.name === (config.serialCol ?? "Sr_No") && !column.identity);
     let serial = 0;
