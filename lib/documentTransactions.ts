@@ -7,6 +7,7 @@ import { coerceValue } from "./crud";
 import { ident } from "./sql";
 import { ledgerHasSeqNo } from "./ledgerSequence";
 import { getLineAmounts } from "./discounts";
+import { hasLineKey } from "./salesInvoiceBatch";
 import { TRANSACTIONS, type MasterDetailConfig } from "./screens/transactions";
 
 export type DocumentInput = {
@@ -22,6 +23,13 @@ const DATE_TYPES = new Set(["date", "datetime", "datetime2", "smalldatetime", "d
 
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Compare key parts the way SQL Server's usual collation does. */
+function normalizeKeyValue(value: unknown): string | number {
+  if (typeof value === "number") return value;
+  const text = String(value ?? "").trim();
+  return text !== "" && /^[+-]?\d+(?:\.\d+)?$/.test(text) ? Number(text) : text.toLowerCase();
 }
 
 function documentConfig(key: string): MasterDetailConfig {
@@ -184,6 +192,24 @@ export async function saveDocument(configKey: string, input: unknown): Promise<{
     total += lineTotal;
   }
   if (!Number.isFinite(total)) throw new Error("Document total exceeds the supported range.");
+  // On the legacy composite detail key, editing an invoice cannot store two
+  // lines for the same goods/store/status. Reject that here with an actionable
+  // message instead of letting SQL Server raise a primary-key violation.
+  if (config.autoInvoiceNumber && input.mode === "edit" &&
+      !hasLineKey(detailMeta.primaryKey, detailMeta.columns)) {
+    const keyColumns = detailMeta.primaryKey.filter((column) => column !== config.detailFk);
+    const seen = new Map<string, number>();
+    for (const [index, row] of details.entries()) {
+      const key = JSON.stringify(keyColumns.map((column) => normalizeKeyValue(row[column])));
+      const first = seen.get(key);
+      if (first !== undefined) {
+        const label = (column: string) => config.detailFields.find((field) => field.col === column)?.label ?? column;
+        const summary = keyColumns.map((column) => `${label(column)} ${row[column] ?? ""}`).join(", ");
+        throw new Error(`Line ${index + 1} repeats line ${first + 1} (${summary}). This database allows one line per goods, store and status in an invoice. Remove the duplicate line or enter it as a separate invoice.`);
+      }
+      seen.set(key, index);
+    }
+  }
   const totalColumn = config.headerFields.find((field) => ["G_Total", "J_Total", "Amount"].includes(field.col))?.col;
   if (totalColumn) values[totalColumn] = total;
   preparedValues(headerMeta, values);

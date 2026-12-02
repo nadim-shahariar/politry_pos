@@ -135,6 +135,7 @@ function harness({ failDetail = false, failDeleteHeader = false, duplicate = fal
     './db': { getPool: async () => ({}) }, './meta': { getTableMeta: async (table) => harnessMetas[table] },
     './crud': { coerceValue }, './sql': { ident: (name) => `[${name}]` }, './discounts': discounts,
     './ledgerSequence': { ledgerHasSeqNo: async () => withSeq },
+    './salesInvoiceBatch': load('lib/salesInvoiceBatch.ts', {}),
     './screens/transactions': { TRANSACTIONS },
   });
   return { ...service, headers, details, calls, initialHeader, initialDetail, ledger: () => ledger, seqUpdates: () => seqUpdates, state: () => ({ commits, rollbacks }) };

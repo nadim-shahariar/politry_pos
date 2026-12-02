@@ -15,6 +15,7 @@ npx tsc --noEmit
 node tests/customer-accounts.cjs
 node tests/receivable-lookup.cjs
 node tests/sales-invoice-batch.cjs
+node tests/sales-invoice-edit-duplicate.cjs
 npm run build
 ```
 
@@ -26,7 +27,9 @@ Keep `.env.local`, database backups, and local diagnostic files out of Git.
 
 ## Invoice and ledger troubleshooting
 
-Older databases use `(S_Inv_ID, Acc_Item_Sales_ID, Godown_ID, Status)` as the sales-detail primary key. The batch form allocates additional invoice numbers when a customer's lines repeat that key, keeping each line's original quantity, rate, and discount. Databases with a line serial/identity key continue to group all of a customer's lines in one invoice. The entire batch commits or rolls back together.
+Older databases use `(S_Inv_ID, Acc_Item_Sales_ID, Godown_ID, Status)` as the sales-detail primary key, which cannot store the same goods twice on one invoice. The batch form allocates additional invoice numbers when a customer's lines repeat that key, keeping each line's original quantity, rate, and discount. Editing an existing invoice refuses a repeated goods/store/status line with a clear message instead of showing the SQL primary-key error. Databases with a line serial/identity key group all of a customer's lines in one invoice. The entire batch commits or rolls back together.
+
+Apply [the sales-detail line key migration](migrations/20261202_sales_detail_line_key.sql) to keep repeated goods lines on **one** invoice. It adds `Sales_Invoice_detail.Sr_No`, numbers existing lines, and changes the detail primary key to `(S_Inv_ID, Sr_No)`; financial values, headers, ledger and stock rows are not changed. Back up the database first, deploy this application build before running it (older builds do not write `Sr_No`), run it during a quiet period, and then restart the app server so cached table metadata is refreshed. The script is re-runnable and does nothing once the new key is in place.
 
 If the customer ledger warns of extra sales postings, check the source invoice before correcting it:
 

@@ -6,7 +6,7 @@ import { getTableMeta, type TableMeta } from "@/lib/meta";
 import { coerceValue } from "@/lib/crud";
 import { ident } from "@/lib/sql";
 import { ACCOUNTS_RECEIVABLE_TYPE_ID } from "@/lib/accountTree";
-import { validateSalesInvoiceBatch, planInvoiceGroups } from "@/lib/salesInvoiceBatch";
+import { validateSalesInvoiceBatch, planInvoiceGroups, hasLineKey } from "@/lib/salesInvoiceBatch";
 
 export async function POST(req: Request) {
   let transaction: sql.Transaction | undefined;
@@ -56,7 +56,12 @@ export async function POST(req: Request) {
         THEN CONVERT(bigint, LTRIM(RTRIM(S_Inv_No_Manual)))
         ELSE 0 END), 0) AS manual
       FROM [dbo].[Sales_Invoice] WITH (TABLOCKX, HOLDLOCK);`, { prefix, pattern: `${prefix}%` })).recordset[0];
-    const groups = planInvoiceGroups(batch.lines, detailMeta.primaryKey);
+    // The legacy detail key has no line number. Do not trust primary-key
+    // metadata alone: if it does not prove a per-line key, split repeated
+    // goods/store/status lines into separate invoices so the insert cannot
+    // violate PK_Sales_Invoice_detail.
+    const splitRepeatedLines = !hasLineKey(detailMeta.primaryKey, detailMeta.columns);
+    const groups = planInvoiceGroups(batch.lines, detailMeta.primaryKey, splitRepeatedLines);
     const invoiceCount = groups.length;
     if (!Number.isSafeInteger(Number(numbers.sequence) + invoiceCount) ||
         !Number.isSafeInteger(Number(numbers.manual) + invoiceCount)) {
@@ -105,6 +110,13 @@ export async function POST(req: Request) {
       try { await transaction.rollback(); } catch { /* SQL Server may already have rolled back. */ }
     }
     console.error("Batch invoice failed:", error);
+    // A last-resort message if an unexpected schema still rejects a repeated
+    // goods line; never show the raw SQL constraint text to the user.
+    const number = (error as { number?: number }).number;
+    const message = error instanceof Error ? error.message : "";
+    if ((number === 2627 || number === 2601) && message.includes("Sales_Invoice_detail")) {
+      return NextResponse.json({ ok: false, error: "This invoice has the same goods, store and status on more than one line, which the database does not allow. Nothing was saved; enter the repeated line as a separate invoice." }, { status: 409 });
+    }
     return apiErrorResponse(error);
   }
 }

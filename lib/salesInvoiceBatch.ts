@@ -76,21 +76,53 @@ export function groupInvoiceLines(lines: SalesInvoiceLine[]): Map<number, SalesI
   return groups;
 }
 
-/** Legacy databases key details by invoice/item/store/status rather than line number. */
-export function planInvoiceGroups(lines: SalesInvoiceLine[], primaryKey: readonly string[] = []): [number, SalesInvoiceLine[]][] {
+/** Columns that make up the legacy sales-detail key, in primary-key order. */
+export const LEGACY_DETAIL_KEY = ["Acc_Item_Sales_ID", "Godown_ID", "Status"] as const;
+
+/**
+ * True when the detail primary key already distinguishes repeated goods lines,
+ * e.g. a serial (`Sr_No`) or identity column. Without one, two lines for the
+ * same goods/store/status collide on the legacy composite key.
+ */
+export function hasLineKey(
+  primaryKey: readonly string[],
+  columns: readonly { name: string; identity?: boolean }[] = []
+): boolean {
+  return primaryKey.some((column) => {
+    if (column === "Sr_No") return true;
+    return columns.find((candidate) => candidate.name === column)?.identity === true;
+  });
+}
+
+/**
+ * Plan the invoice number groups for a batch.
+ *
+ * Legacy databases key details by invoice/item/store/status rather than a line
+ * number, so repeated goods lines must be written to separate invoices. If the
+ * caller cannot prove the key has a line identifier, `splitRepeatedLines`
+ * forces the safe behaviour instead of relying on primary-key metadata.
+ */
+export function planInvoiceGroups(
+  lines: SalesInvoiceLine[],
+  primaryKey: readonly string[] = [],
+  splitRepeatedLines = false
+): [number, SalesInvoiceLine[]][] {
   const fields: Record<string, keyof SalesInvoiceLine> = {
     Acc_Item_Sales_ID: "itemId", Godown_ID: "storeId", Status: "status",
   };
   const detailKey = primaryKey.filter((column) => column !== "S_Inv_ID");
-  // A serial or identity key already distinguishes repeated product lines.
-  const legacy = detailKey.length > 0 && detailKey.every((column) => column in fields);
+  const known = detailKey.length > 0 && detailKey.every((column) => column in fields);
+  const legacy = splitRepeatedLines || known;
   if (!legacy) return [...groupInvoiceLines(lines)];
+  // If metadata was unexpected (empty or including non-key columns), split on
+  // the business key the legacy constraint actually enforces.
+  const keyColumns = known ? detailKey : [...LEGACY_DETAIL_KEY];
   const result: [number, SalesInvoiceLine[]][] = [];
   for (const [customerId, customerLines] of groupInvoiceLines(lines)) {
     const buckets: { keys: Set<string>; lines: SalesInvoiceLine[] }[] = [];
     for (const line of customerLines) {
       // SQL Server's usual collation ignores case and trailing spaces.
-      const key = JSON.stringify(detailKey.map((column) => {
+      const key = JSON.stringify(keyColumns.map((column) => {
         const value = line[fields[column]];
         return typeof value === "string" ? value.trimEnd().toLowerCase() : value;
       }));
